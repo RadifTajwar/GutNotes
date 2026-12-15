@@ -1,39 +1,87 @@
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
+import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction, type StoreNames } from 'idb'
 import type { Folder, Notebook, Page, PaperColor, PaperTemplate } from './types'
 import { newId } from './id'
+import { mergeItems, type ItemKind, type SyncItem } from '../../shared/sync'
+
+/** A record changed locally that the server hasn't confirmed yet. */
+export interface OutboxEntry {
+  key: string // `${kind}:${id}`
+  kind: ItemKind
+  id: string
+  /** When the change happened (ms). Also the last-writer-wins clock. */
+  rev: number
+}
 
 interface GutNotesDB extends DBSchema {
   folders: { key: string; value: Folder }
   notebooks: { key: string; value: Notebook; indexes: { byFolder: string } }
   pages: { key: string; value: Page; indexes: { byNotebook: string } }
+  outbox: { key: string; value: OutboxEntry }
+  meta: { key: string; value: unknown }
 }
+
+type Store = 'folders' | 'notebooks' | 'pages'
+const STORE: Record<ItemKind, Store> = { folder: 'folders', notebook: 'notebooks', page: 'pages' }
+const KIND: Record<Store, ItemKind> = { folders: 'folder', notebooks: 'notebook', pages: 'page' }
 
 let dbPromise: Promise<IDBPDatabase<GutNotesDB>> | null = null
 
 function db() {
   if (!dbPromise) {
-    dbPromise = openDB<GutNotesDB>('gutnotes', 1, {
-      upgrade(d) {
-        d.createObjectStore('folders', { keyPath: 'id' })
-        const nb = d.createObjectStore('notebooks', { keyPath: 'id' })
-        nb.createIndex('byFolder', 'folderId')
-        const pg = d.createObjectStore('pages', { keyPath: 'id' })
-        pg.createIndex('byNotebook', 'notebookId')
+    dbPromise = openDB<GutNotesDB>('gutnotes', 2, {
+      async upgrade(d, oldVersion, _v, tx) {
+        if (oldVersion < 1) {
+          d.createObjectStore('folders', { keyPath: 'id' })
+          const nb = d.createObjectStore('notebooks', { keyPath: 'id' })
+          nb.createIndex('byFolder', 'folderId')
+          const pg = d.createObjectStore('pages', { keyPath: 'id' })
+          pg.createIndex('byNotebook', 'notebookId')
+        }
+        if (oldVersion < 2) {
+          d.createObjectStore('outbox', { keyPath: 'key' })
+          d.createObjectStore('meta')
+          // Notes made before accounts existed get uploaded at first sign-in.
+          const now = Date.now()
+          for (const s of ['folders', 'notebooks', 'pages'] as const) {
+            for (const id of await tx.objectStore(s).getAllKeys()) {
+              await tx.objectStore('outbox').put({ key: `${KIND[s]}:${id}`, kind: KIND[s], id, rev: now })
+            }
+          }
+        }
       },
     })
   }
   return dbPromise
 }
 
-// ---------- change notifications (so views refresh after writes) ----------
+// ---------- change notifications ----------
 const listeners = new Set<() => void>()
+/** Fires after any write, local or synced, so views refresh. */
 export function onDbChange(fn: () => void) {
   listeners.add(fn)
-  return () => {
-    listeners.delete(fn)
-  }
+  return () => void listeners.delete(fn)
 }
 const notify = () => listeners.forEach((fn) => fn())
+
+const localListeners = new Set<() => void>()
+/** Fires only after local edits, so the sync engine knows to push. */
+export function onLocalChange(fn: () => void) {
+  localListeners.add(fn)
+  return () => void localListeners.delete(fn)
+}
+const notifyLocal = () => {
+  notify()
+  localListeners.forEach((fn) => fn())
+}
+
+type RW<S extends StoreNames<GutNotesDB>[]> = IDBPTransaction<GutNotesDB, S, 'readwrite'>
+let lastRev = 0
+/** Strictly increasing clock so two edits in the same millisecond still order. */
+const nextRev = () => (lastRev = Math.max(Date.now(), lastRev + 1))
+
+function track(tx: RW<StoreNames<GutNotesDB>[]>, kind: ItemKind, id: string) {
+  tx.objectStore('outbox').put({ key: `${kind}:${id}`, kind, id, rev: nextRev() })
+}
 
 // ---------- folders ----------
 export async function listFolders() {
@@ -42,14 +90,16 @@ export async function listFolders() {
 
 export async function createFolder(name: string, parentId: string | null) {
   const folder: Folder = { id: newId(), name, parentId, createdAt: Date.now() }
-  await (await db()).put('folders', folder)
-  notify()
+  await updateFolder(folder)
   return folder
 }
 
 export async function updateFolder(folder: Folder) {
-  await (await db()).put('folders', folder)
-  notify()
+  const tx = (await db()).transaction(['folders', 'outbox'], 'readwrite')
+  tx.objectStore('folders').put(folder)
+  track(tx, 'folder', folder.id)
+  await tx.done
+  notifyLocal()
 }
 
 /** Deletes a folder together with everything inside it. */
@@ -71,10 +121,13 @@ export async function deleteFolder(id: string) {
   for (const nb of notebooks) {
     if (nb.folderId && doomed.has(nb.folderId)) await deleteNotebook(nb.id, false)
   }
-  const tx = d.transaction('folders', 'readwrite')
-  for (const fid of doomed) tx.store.delete(fid)
+  const tx = d.transaction(['folders', 'outbox'], 'readwrite')
+  for (const fid of doomed) {
+    tx.objectStore('folders').delete(fid)
+    track(tx, 'folder', fid)
+  }
   await tx.done
-  notify()
+  notifyLocal()
 }
 
 // ---------- notebooks ----------
@@ -114,29 +167,38 @@ export async function createNotebook(opts: NewNotebookOptions) {
     updatedAt: now,
   }
   const d = await db()
-  const tx = d.transaction(['notebooks', 'pages'], 'readwrite')
+  const tx = d.transaction(['notebooks', 'pages', 'outbox'], 'readwrite')
   tx.objectStore('notebooks').put(nb)
   tx.objectStore('pages').put(page)
+  track(tx, 'notebook', nb.id)
+  track(tx, 'page', page.id)
   await tx.done
-  notify()
+  notifyLocal()
   return nb
 }
 
 export async function updateNotebook(nb: Notebook, touch = true) {
   const next = touch ? { ...nb, updatedAt: Date.now() } : nb
-  await (await db()).put('notebooks', next)
-  notify()
+  const tx = (await db()).transaction(['notebooks', 'outbox'], 'readwrite')
+  tx.objectStore('notebooks').put(next)
+  track(tx, 'notebook', next.id)
+  await tx.done
+  notifyLocal()
   return next
 }
 
 export async function deleteNotebook(id: string, emit = true) {
   const d = await db()
   const pageKeys = await d.getAllKeysFromIndex('pages', 'byNotebook', id)
-  const tx = d.transaction(['notebooks', 'pages'], 'readwrite')
+  const tx = d.transaction(['notebooks', 'pages', 'outbox'], 'readwrite')
   tx.objectStore('notebooks').delete(id)
-  for (const k of pageKeys) tx.objectStore('pages').delete(k)
+  track(tx, 'notebook', id)
+  for (const k of pageKeys) {
+    tx.objectStore('pages').delete(k)
+    track(tx, 'page', k)
+  }
   await tx.done
-  if (emit) notify()
+  if (emit) notifyLocal()
 }
 
 export async function duplicateNotebook(id: string) {
@@ -146,7 +208,13 @@ export async function duplicateNotebook(id: string) {
   const pages = await getPages(nb)
   const now = Date.now()
   const copyId = newId()
-  const copies = pages.map((p) => ({ ...structuredClone(p), id: newId(), notebookId: copyId }))
+  const copies = pages.map((p) => ({
+    ...structuredClone(p),
+    id: newId(),
+    notebookId: copyId,
+    strokes: p.strokes.map((s) => ({ ...structuredClone(s), id: newId() })),
+    removedStrokeIds: [],
+  }))
   const copy: Notebook = {
     ...nb,
     id: copyId,
@@ -155,11 +223,15 @@ export async function duplicateNotebook(id: string) {
     createdAt: now,
     updatedAt: now,
   }
-  const tx = d.transaction(['notebooks', 'pages'], 'readwrite')
+  const tx = d.transaction(['notebooks', 'pages', 'outbox'], 'readwrite')
   tx.objectStore('notebooks').put(copy)
-  for (const p of copies) tx.objectStore('pages').put(p)
+  track(tx, 'notebook', copy.id)
+  for (const p of copies) {
+    tx.objectStore('pages').put(p)
+    track(tx, 'page', p.id)
+  }
   await tx.done
-  notify()
+  notifyLocal()
 }
 
 // ---------- pages ----------
@@ -171,11 +243,93 @@ export async function getPages(nb: Notebook) {
 
 export async function putPages(pages: Page[]) {
   const d = await db()
-  const tx = d.transaction('pages', 'readwrite')
-  for (const p of pages) tx.store.put(p)
+  const tx = d.transaction(['pages', 'outbox'], 'readwrite')
+  for (const p of pages) {
+    // Remember which strokes were erased, so sync can tell "erased here"
+    // from "drawn on another device".
+    const prev = await tx.objectStore('pages').get(p.id)
+    const ids = new Set(p.strokes.map((s) => s.id))
+    const removed = new Set([...(prev?.removedStrokeIds ?? []), ...(p.removedStrokeIds ?? [])])
+    for (const s of prev?.strokes ?? []) removed.add(s.id)
+    for (const id of ids) removed.delete(id)
+    tx.objectStore('pages').put({ ...p, removedStrokeIds: [...removed] })
+    track(tx, 'page', p.id)
+  }
   await tx.done
+  localListeners.forEach((fn) => fn())
 }
 
 export async function deletePage(id: string) {
-  await (await db()).delete('pages', id)
+  const tx = (await db()).transaction(['pages', 'outbox'], 'readwrite')
+  tx.objectStore('pages').delete(id)
+  track(tx, 'page', id)
+  await tx.done
+  localListeners.forEach((fn) => fn())
+}
+
+// ---------- sync support ----------
+
+/** Pending local changes, oldest first, packed as SyncItems up to ~maxBytes. */
+export async function collectOutbox(maxItems: number, maxBytes: number) {
+  const d = await db()
+  const entries = (await d.getAll('outbox')).sort((a, b) => a.rev - b.rev)
+  const batch: { entry: OutboxEntry; item: SyncItem }[] = []
+  let bytes = 0
+  for (const entry of entries) {
+    const data = (await d.get(STORE[entry.kind], entry.id)) as Record<string, unknown> | undefined
+    const item: SyncItem = { kind: entry.kind, id: entry.id, data: data ?? null, updatedAt: entry.rev, deleted: !data }
+    const size = JSON.stringify(item).length
+    if (batch.length && (batch.length >= maxItems || bytes + size > maxBytes)) break
+    batch.push({ entry, item })
+    bytes += size
+  }
+  return { batch, remaining: entries.length - batch.length }
+}
+
+/** Drop outbox entries the server accepted, unless they were edited again meanwhile. */
+export async function ackOutbox(entries: OutboxEntry[]) {
+  const tx = (await db()).transaction('outbox', 'readwrite')
+  for (const e of entries) {
+    const cur = await tx.store.get(e.key)
+    if (cur && cur.rev === e.rev) await tx.store.delete(e.key)
+  }
+  await tx.done
+}
+
+/** Write records that came from the server, merging with unsynced local edits. */
+export async function applyRemote(items: SyncItem[]) {
+  if (!items.length) return
+  const tx = (await db()).transaction(['folders', 'notebooks', 'pages', 'outbox'], 'readwrite')
+  for (const remote of items) {
+    const store = tx.objectStore(STORE[remote.kind])
+    const pending = await tx.objectStore('outbox').get(`${remote.kind}:${remote.id}`)
+    let result = remote
+    if (pending) {
+      const local = (await store.get(remote.id)) as Record<string, unknown> | undefined
+      result = mergeItems({ kind: remote.kind, id: remote.id, data: local ?? null, updatedAt: pending.rev, deleted: !local }, remote)
+    }
+    if (result.deleted || !result.data) await store.delete(remote.id)
+    else await store.put(result.data as never)
+  }
+  await tx.done
+  notify()
+}
+
+export async function getMeta<T>(key: string) {
+  return (await (await db()).get('meta', key)) as T | undefined
+}
+export async function setMeta(key: string, value: unknown) {
+  await (await db()).put('meta', value, key)
+}
+export async function pendingCount() {
+  return (await db()).count('outbox')
+}
+
+/** Remove every local notebook (used at sign-out and when another account signs in). */
+export async function wipeLocal() {
+  const names = ['folders', 'notebooks', 'pages', 'outbox', 'meta'] as const
+  const tx = (await db()).transaction([...names], 'readwrite')
+  await Promise.all(names.map((n) => tx.objectStore(n).clear()))
+  await tx.done
+  notify()
 }

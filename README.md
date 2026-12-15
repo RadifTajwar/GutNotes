@@ -1,6 +1,6 @@
 # GutNotes
 
-A handwriting notebook app for the web. Write with a stylus, mouse or finger on paper-style pages, organise notebooks in folders, and keep everything stored locally in your browser.
+A handwriting notebook app for the web. Write with a stylus, mouse or finger on paper-style pages, organise notebooks in folders, and sync them across devices with a free account (email code sign-in, no passwords).
 
 ## Run it
 
@@ -9,7 +9,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. To try it on an iPad on the same Wi-Fi, run `npm run dev -- --host` and open the "Network" address it prints in Safari. Use Share → Add to Home Screen to install it like an app.
+This starts the app and the API together. Open http://localhost:5173. Locally no accounts or services are needed: the database runs in-process (saved in `.data/`), Redis is in memory, and sign-in codes are printed in the terminal instead of emailed. Run the API tests with `npm test`. To try it on an iPad on the same Wi-Fi, run `npm run dev -- --host` and open the "Network" address it prints in Safari. Use Share → Add to Home Screen to install it like an app.
 
 ## What works today
 
@@ -35,7 +35,8 @@ Open http://localhost:5173. To try it on an iPad on the same Wi-Fi, run `npm run
 - **Paper and text:** line spacing and line colour per page, your own fonts for text boxes, and web addresses in text become links. Pasted text becomes a text box.
 - **App:** light, dark or system appearance; a phone-sized layout; the toolbar can sit at the top, bottom or left, hide, show only the tools you pick and keep pen presets; stylus eraser button and pen hover preview; installed as an app it opens PDFs, images and backups from the system.
 - **Stylus-only mode:** once a stylus is detected, only the stylus draws and fingers scroll and zoom (palm rejection). Toggle it with the pencil button in the top bar.
-- **Offline and installable:** a PWA with all data in IndexedDB. Nothing leaves the device.
+- **Accounts and sync:** sign up or sign in with a 6-digit code sent by email. Notebooks are stored on the device first (works offline) and sync in the background; strokes drawn on two devices merge instead of overwriting each other. Notes made before signing up are uploaded at first sign-in.
+- **Offline and installable:** a PWA that keeps working without a connection.
 
 ## Keyboard shortcuts
 
@@ -69,7 +70,7 @@ Open http://localhost:5173. To try it on an iPad on the same Wi-Fi, run `npm run
 4. ~~Pages, PDF import/annotation/export, print, backup, trash~~
 5. ~~Search and handwriting recognition~~
 6. ~~Productivity (library tools, study tools, audio, presenting, planner, dark theme, phone layout)~~
-7. Accounts, sync and sharing
+7. Accounts, sync and sharing (accounts and sync done; sharing in progress)
 8. AI features
 9. Whiteboards and documents
 
@@ -95,3 +96,29 @@ Vite, React, TypeScript, [pdf.js](https://mozilla.github.io/pdf.js/) and [pdf-li
 - `src/lib/ocr.ts`, `src/lib/search.ts`, `src/views/FindBar.tsx`: handwriting recognition, search and the find bar
 - `src/views/Extras.tsx`, `src/views/Widgets.tsx`: tape, sticky notes, ruler, zoom window, elements; time keeper, audio, flashcards, tabs
 - `src/lib/lock.ts`, `src/lib/fonts.ts`, `src/lib/planner.ts`, `src/lib/theme.ts`: notebook lock, custom fonts, planner generator, appearance
+
+## Architecture
+
+| Piece | Service (free tier) | Code |
+| --- | --- | --- |
+| Web app + API | Vercel (static Vite build + one serverless function) | `src/`, `api/index.ts`, `server/` |
+| Database | Neon Postgres via Drizzle ORM | `server/db/`, migrations in `drizzle/` |
+| Sessions, OTP codes, rate limits | Upstash Redis | `server/kv.ts`, `server/auth.ts` |
+| Sign-in emails | Gmail SMTP (app password) or Resend | `server/mailer.ts` |
+| PDFs and images | Cloudflare R2 (signed upload/download URLs) | `server/routes/files.ts` |
+
+**Sync.** Every local edit is written to IndexedDB and queued in an outbox. The client pushes queued records (`POST /api/sync/push`) and pulls everything after its last cursor (`GET /api/sync/pull?since=`). The server merges with `shared/sync.ts`: deletions win, strokes merge by id, notebook page lists are unioned, everything else is last-writer-wins.
+
+**Security.** OTP codes are random 6-digit numbers, stored only as an HMAC in Redis, valid 10 minutes, single use, locked after 5 wrong tries, with per-email and per-IP rate limits and a 60-second resend cooldown. Sessions are 256-bit random tokens in an `httpOnly`, `Secure`, `SameSite=Lax`, `__Host-` cookie; Redis stores only a hash of the token, with a 30-day sliding expiry, and users can sign out everywhere or delete their account. Every state-changing request needs a custom `X-GutNotes` header and a matching `Origin` (CSRF). Request bodies are validated with zod, and every query is scoped to the signed-in user. Strict security headers and a CSP are set in `vercel.json`.
+
+## Deploy (Vercel)
+
+1. **Neon:** create a free project at neon.tech and copy the *pooled* connection string.
+2. **Upstash:** create a free Redis database at upstash.com and copy the REST URL and token.
+3. **Email:** for Gmail, turn on 2-step verification on the sending account, then create an app password (Google Account → Security → App passwords).
+4. **Cloudflare R2** (optional until PDF/image import ships): create a bucket and an R2 API token.
+5. **Vercel:** import the GitHub repo, then add these environment variables (see `.env.example`):
+   `APP_ORIGIN` (your Vercel URL), `DATABASE_URL`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `AUTH_SECRET` (`openssl rand -base64 48`), `EMAIL_PROVIDER=smtp`, `EMAIL_FROM`, `SMTP_USER`, `SMTP_PASS`, and the `R2_*` values.
+6. Deploy. The build runs database migrations first (`npm run vercel-build`).
+
+Never put real secrets in the repository; they belong only in Vercel's environment variables.

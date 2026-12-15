@@ -15,6 +15,8 @@ import { searchAll, type NotebookResult } from '../lib/search'
 import { getOcrLang, setOcrLang } from '../lib/ocr'
 import { FIND_KEY, LanguageDialog } from './Editor'
 import { exportBackup, importBackup, importImagesNotebook, importPdfNotebook, mergeNotebooks } from '../lib/importers'
+import { AccountMenu } from '../components/AccountMenu'
+import { useAuth } from '../lib/auth'
 
 export const COVERS = ['#1f6f62', '#2f4b7c', '#b4543a', '#d9a441', '#6b4f8a', '#3d7d3a', '#c45a7a', '#4a4f57']
 
@@ -133,6 +135,7 @@ export function Library({ folderId }: { folderId: string | null }) {
       setBusy(null)
     }
   }
+  const auth = useAuth()
 
   const folderById = useMemo(() => new Map(folders.map((f) => [f.id, f])), [folders])
   const current = folderId ? folderById.get(folderId) ?? null : null
@@ -235,6 +238,7 @@ export function Library({ folderId }: { folderId: string | null }) {
             />
           )}
         </div>
+        {auth.status === 'signedIn' && <AccountMenu user={auth.user} />}
       </header>
 
       <nav className="crumbs">

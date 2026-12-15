@@ -1,0 +1,41 @@
+import { z } from 'zod'
+
+const schema = z.object({
+  NODE_ENV: z.string().default('development'),
+  /** Public URL of the app, e.g. https://gutnotes.vercel.app. Used for CSRF origin checks. */
+  APP_ORIGIN: z.string().url().default('http://localhost:5173'),
+  /** Postgres connection string (Neon). Empty in local dev = in-process PGlite. */
+  DATABASE_URL: z.string().optional(),
+  /** Upstash Redis REST credentials. Empty in local dev = in-memory store. */
+  UPSTASH_REDIS_REST_URL: z.string().optional(),
+  UPSTASH_REDIS_REST_TOKEN: z.string().optional(),
+  /** Secret used to hash OTP codes. At least 32 characters. */
+  AUTH_SECRET: z.string().min(32).default('dev-only-secret-change-me-dev-only-secret'),
+  /** console | smtp | resend */
+  EMAIL_PROVIDER: z.enum(['console', 'smtp', 'resend']).default('console'),
+  EMAIL_FROM: z.string().default('GutNotes <no-reply@example.com>'),
+  SMTP_HOST: z.string().default('smtp.gmail.com'),
+  SMTP_PORT: z.coerce.number().default(465),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  RESEND_API_KEY: z.string().optional(),
+  /** Cloudflare R2 (S3-compatible). Optional until file uploads are used. */
+  R2_ACCOUNT_ID: z.string().optional(),
+  R2_ACCESS_KEY_ID: z.string().optional(),
+  R2_SECRET_ACCESS_KEY: z.string().optional(),
+  R2_BUCKET: z.string().optional(),
+})
+
+const parsed = schema.parse(process.env)
+export const isProd = parsed.NODE_ENV === 'production'
+
+if (isProd) {
+  const missing = ['DATABASE_URL', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN'].filter(
+    (k) => !process.env[k],
+  )
+  if (!process.env.AUTH_SECRET) missing.push('AUTH_SECRET')
+  if (parsed.EMAIL_PROVIDER === 'console') missing.push('EMAIL_PROVIDER (smtp or resend)')
+  if (missing.length) throw new Error(`Missing production configuration: ${missing.join(', ')}`)
+}
+
+export const env = parsed
