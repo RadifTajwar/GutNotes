@@ -1,5 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction, type StoreNames } from 'idb'
-import type { Folder, Notebook, Page, PaperColor, PaperTemplate } from './types'
+import { BOARD_H, BOARD_W, type Folder, type Notebook, type Page, type PaperColor, type PaperTemplate } from './types'
 import { newId } from './id'
 import { mergeItems, type ItemKind, type SyncItem } from '../../shared/sync'
 
@@ -147,6 +147,7 @@ export interface NewNotebookOptions {
   cover: string
   template: PaperTemplate
   paperColor: PaperColor
+  kind?: Notebook['kind']
 }
 
 export async function createNotebook(opts: NewNotebookOptions) {
@@ -155,9 +156,10 @@ export async function createNotebook(opts: NewNotebookOptions) {
   const page: Page = {
     id: newId(),
     notebookId: nbId,
-    template: opts.template,
+    template: opts.kind === 'whiteboard' ? 'dotted' : opts.template,
     paperColor: opts.paperColor,
     strokes: [],
+    ...(opts.kind === 'whiteboard' ? { w: BOARD_W, h: BOARD_H } : {}),
   }
   const nb: Notebook = {
     id: nbId,
@@ -167,6 +169,8 @@ export async function createNotebook(opts: NewNotebookOptions) {
     pageIds: [page.id],
     createdAt: now,
     updatedAt: now,
+    ...(opts.kind ? { kind: opts.kind } : {}),
+    ...(opts.kind === 'document' ? { doc: { html: '' } } : {}),
   }
   const d = await db()
   const tx = d.transaction(['notebooks', 'pages', 'outbox'], 'readwrite')

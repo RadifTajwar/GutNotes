@@ -44,6 +44,13 @@ This starts the app and the API together. Open http://localhost:5173. Locally no
 - **Import from anywhere:** Word (.docx) and PowerPoint (.pptx) files become notebooks of editable text and pictures; open files from Google Drive or Dropbox and save PDFs back to them; email files to your private GutNotes address and they appear as notebooks.
 - **Offline and installable:** a PWA that keeps working without a connection.
 - **AI assistant (✦ button)**, on Google Gemini's free tier: ask questions about a notebook, a page or a lasso selection with answers that link to the pages they come from; summaries added as pages; flashcard quizzes; mind maps drawn as editable pages; transcripts and meeting notes from recordings; handwriting spellcheck; handwritten math converted to typeset math or checked step by step; rewrite tools (shorter, longer, simpler, formal, friendly, list, fix grammar); restyle handwriting as neat text. Each user gets a daily allowance (`AI_DAILY_LIMIT`, default 100).
+- **Whiteboards and text documents:** an endless dotted whiteboard that grows as you write near its edges, and typed documents with headings, lists, checklists, quotes, code, links and pictures (export as Markdown or text, or print).
+- **Diagramming:** draw a line or arrow from one shape to another and it stays attached when you move them; the + dots on a selected shape add a connected copy. Moving things snaps to other objects' edges and centres with pink guides (hold Alt to turn snapping off).
+- **Layers:** add, rename, hide, reorder and delete layers per notebook; hidden layers can't be erased or selected and are left out of exports.
+- **Template gallery and stickers:** 12 ready-made templates (daily and weekly planners, to-do, habits, meeting notes, Cornell study, reading log, budget, music staff, storyboard, handwriting practice, graph) for new notebooks or single pages, and 7 sticker packs.
+- **Teams:** make a team, invite people by email as admin, editor or viewer, and add notebooks that every member can open (editors can write on them). Roles can change at any time.
+- **Interface languages:** English, Spanish, French, German, Portuguese, Bangla, Hindi and Arabic (right to left).
+- **AI assistant connector (MCP):** connect Claude, ChatGPT or any app that supports MCP connectors to your library. From the account menu, make a personal key (read-only or read and write); the assistant can then list, read and search your synced notes (typed text and recognised handwriting), create text documents and add typed pages. Locked notebooks stay private and keys can be removed at any time. The endpoint is `/api/mcp`, with the key as a Bearer token or in the URL (`/api/mcp/<key>`) for apps that only take a URL.
 
 ## Keyboard shortcuts
 
@@ -79,7 +86,7 @@ This starts the app and the API together. Open http://localhost:5173. Locally no
 6. ~~Productivity (library tools, study tools, audio, presenting, planner, dark theme, phone layout)~~
 7. ~~Accounts, sync and sharing~~
 8. ~~AI features (Gemini free tier)~~
-9. Whiteboards and documents
+9. ~~Whiteboards, documents, diagramming, layers, teams, languages, gallery and the assistant connector~~
 
 ## Stack
 
@@ -106,6 +113,12 @@ Vite, React, TypeScript, [pdf.js](https://mozilla.github.io/pdf.js/) and [pdf-li
 - `src/views/Sharing.tsx`, `src/views/Shared.tsx`: share dialog, comments, live cursors; the share-link viewer
 - `src/lib/settings.ts`, `src/lib/filesync.ts`, `src/lib/cloudbackup.ts`: settings sync, cloud file storage, daily backups
 - `src/lib/office.ts`, `src/lib/clouddrive.ts`, `src/lib/emailin.ts`, `src/lib/live.ts`: Word/PowerPoint import, Google Drive and Dropbox, email-in, live collaboration
+- `src/views/DocEditor.tsx`, `src/lib/richtext.ts`: text documents
+- `src/lib/diagram.ts`, `src/lib/layers.ts`, `src/views/LayersPanel.tsx`: connectors and snap guides, layers
+- `src/lib/gallery.ts`, `src/views/Gallery.tsx`: template gallery and sticker packs
+- `src/lib/i18n.ts`, `src/lib/i18n-dict.ts`: interface languages
+- `src/views/Teams.tsx`, `server/routes/teams.ts`: teams
+- `server/routes/mcp.ts`, `shared/notetext.ts`, `src/components/AssistantDialog.tsx`: AI assistant connector (MCP server) and its keys
 
 ## Architecture
 

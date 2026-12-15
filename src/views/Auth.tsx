@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { t as tr } from '../lib/i18n'
 import { requestCode, verifyCode } from '../lib/auth'
 import { Logo } from '../components/Icons'
 
@@ -56,32 +57,32 @@ export function Auth() {
       <div className="auth-card">
         <div className="auth-brand">
           <Logo />
-          <span>GutNotes</span>
+          <span>{tr('GutNotes')}</span>
         </div>
 
         {step === 'email' ? (
           <form onSubmit={send}>
             <div className="auth-tabs" role="tablist">
               <button type="button" role="tab" aria-selected={mode === 'signin'} className={mode === 'signin' ? 'on' : ''} onClick={() => setMode('signin')}>
-                Sign in
+                {tr('Sign in')}
               </button>
               <button type="button" role="tab" aria-selected={mode === 'signup'} className={mode === 'signup' ? 'on' : ''} onClick={() => setMode('signup')}>
-                Create account
+                {tr('Create account')}
               </button>
             </div>
             <p className="auth-lead">
               {mode === 'signin'
-                ? 'Enter your email and we’ll send you a 6-digit code. No password needed.'
-                : 'Your notebooks will sync across all your devices.'}
+                ? tr('Enter your email and we’ll send you a 6-digit code. No password needed.')
+                : tr('Your notebooks will sync across all your devices.')}
             </p>
             {mode === 'signup' && (
               <label className="field">
-                <span>Name</span>
+                <span>{tr('Name')}</span>
                 <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={80} required />
               </label>
             )}
             <label className="field">
-              <span>Email</span>
+              <span>{tr('Email')}</span>
               <input
                 type="email"
                 value={email}
@@ -94,7 +95,7 @@ export function Auth() {
             </label>
             {error && <p className="auth-error">{error}</p>}
             <button className="btn primary block" disabled={busy}>
-              {busy ? 'Sending…' : 'Email me a code'}
+              {busy ? tr('Sending…') : tr('Email me a code')}
             </button>
           </form>
         ) : (
@@ -125,14 +126,14 @@ export function Auth() {
             </label>
             {error && <p className="auth-error">{error}</p>}
             <button className="btn primary block" disabled={busy || code.length !== 6}>
-              {busy ? 'Checking…' : 'Continue'}
+              {busy ? tr('Checking…') : tr('Continue')}
             </button>
             <div className="auth-links">
               <button type="button" onClick={() => setStep('email')}>
-                Use a different email
+                {tr('Use a different email')}
               </button>
               <button type="button" disabled={wait > 0 || busy} onClick={() => send()}>
-                {wait > 0 ? `Resend in ${wait}s` : 'Resend code'}
+                {wait > 0 ? tr('Resend in {n}s', { n: wait }) : tr('Resend code')}
               </button>
             </div>
           </form>

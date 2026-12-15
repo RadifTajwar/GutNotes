@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { STICKER_PACKS } from '../lib/gallery'
 import type { ImageItem, Page, StickyNote, Stroke, TapeItem, TextBox } from '../lib/types'
 import { drawStroke } from '../lib/ink'
 import { renderPage } from '../lib/render'
@@ -374,6 +375,7 @@ export function stickerImage(emoji: string) {
 
 export function ElementsPanel(props: { onInsertClip: (clip: Clip) => void; onInsertSticker: (src: string) => void; onClose: () => void }) {
   const [els, setEls] = useState(loadElements)
+  const [pack, setPack] = useState('Basics')
   return (
     <div className="elements-panel" onPointerDown={(e) => e.stopPropagation()}>
       <div className="ep-head">
@@ -406,8 +408,15 @@ export function ElementsPanel(props: { onInsertClip: (clip: Clip) => void; onIns
         ))}
       </div>
       <p className="muted" style={{ marginTop: 10 }}>Stickers</p>
+      <div className="seg small ep-packs">
+        {Object.keys(STICKER_PACKS).map((k) => (
+          <button key={k} className={pack === k ? 'on' : ''} onClick={() => setPack(k)}>
+            {k}
+          </button>
+        ))}
+      </div>
       <div className="ep-grid stickers">
-        {STICKERS.map((s) => (
+        {(STICKER_PACKS[pack] ?? STICKERS).map((s) => (
           <button key={s} aria-label={`Sticker ${s}`} onClick={() => props.onInsertSticker(stickerImage(s))}>
             {s}
           </button>

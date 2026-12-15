@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
+import { t as tr } from '../lib/i18n'
 
 export function Modal(props: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
   const { onClose } = props
@@ -9,8 +10,8 @@ export function Modal(props: { title: string; onClose: () => void; children: Rea
   }, [onClose])
   return (
     <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={props.title}>
-        <h2>{props.title}</h2>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={tr(props.title)}>
+        <h2>{tr(props.title)}</h2>
         <div className="modal-body">{props.children}</div>
         {props.footer && <div className="modal-footer">{props.footer}</div>}
       </div>
@@ -39,7 +40,7 @@ export function Menu(props: { items: { label: string; danger?: boolean; onSelect
             it.onSelect()
           }}
         >
-          {it.label}
+          {tr(it.label)}
         </button>
       ))}
     </div>

@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
+import { t as tr } from '../lib/i18n'
 import { deleteAccount, signOut, type User } from '../lib/auth'
 import { syncNow, useSyncStatus } from '../lib/sync'
 import { Modal } from './Modal'
 import { EmailInDialog } from './EmailInDialog'
+import { AssistantDialog } from './AssistantDialog'
 
 function ago(t: number | null) {
   if (!t) return 'not yet'
@@ -16,7 +18,7 @@ function ago(t: number | null) {
 export function AccountMenu({ user }: { user: User }) {
   const sync = useSyncStatus()
   const [open, setOpen] = useState(false)
-  const [confirm, setConfirm] = useState<null | 'signout' | 'delete' | 'emailin'>(null)
+  const [confirm, setConfirm] = useState<null | 'signout' | 'delete' | 'emailin' | 'assistant'>(null)
   const [busy, setBusy] = useState(false)
   const [, tick] = useState(0)
 
@@ -56,7 +58,7 @@ export function AccountMenu({ user }: { user: User }) {
 
   return (
     <div className="account">
-      <button className={`avatar sync-${sync.state}`} onClick={() => setOpen((v) => !v)} aria-label="Account" title={label}>
+      <button className={`avatar sync-${sync.state}`} onClick={() => setOpen((v) => !v)} aria-label={tr('Account')} title={label}>
         {initial}
       </button>
       {open && (
@@ -66,14 +68,22 @@ export function AccountMenu({ user }: { user: User }) {
             <span>{user.email}</span>
             <span className={`sync-line sync-${sync.state}`}>{label}</span>
           </div>
-          <button onClick={() => syncNow()}>Sync now</button>
+          <button onClick={() => syncNow()}>{tr('Sync now')}</button>
           <button
             onClick={() => {
               setOpen(false)
               setConfirm('emailin')
             }}
           >
-            Email to GutNotes…
+            {tr('Email to GutNotes…')}
+          </button>
+          <button
+            onClick={() => {
+              setOpen(false)
+              setConfirm('assistant')
+            }}
+          >
+            {tr('AI assistant connector…')}
           </button>
           <button
             onClick={() => {
@@ -81,7 +91,7 @@ export function AccountMenu({ user }: { user: User }) {
               setConfirm('signout')
             }}
           >
-            Sign out…
+            {tr('Sign out…')}
           </button>
           <button
             className="danger"
@@ -90,23 +100,24 @@ export function AccountMenu({ user }: { user: User }) {
               setConfirm('delete')
             }}
           >
-            Delete account…
+            {tr('Delete account…')}
           </button>
         </div>
       )}
 
       {confirm === 'emailin' && <EmailInDialog onClose={() => setConfirm(null)} />}
+      {confirm === 'assistant' && <AssistantDialog onClose={() => setConfirm(null)} />}
       {confirm === 'signout' && (
         <Modal
-          title="Sign out"
+          title={tr('Sign out')}
           onClose={() => setConfirm(null)}
           footer={
             <>
               <button className="btn" disabled={busy} onClick={() => run(() => signOut(true))}>
-                Sign out everywhere
+                {tr('Sign out everywhere')}
               </button>
               <button className="btn primary" disabled={busy} onClick={() => run(() => signOut())}>
-                Sign out
+                {tr('Sign out')}
               </button>
             </>
           }
@@ -123,15 +134,15 @@ export function AccountMenu({ user }: { user: User }) {
 
       {confirm === 'delete' && (
         <Modal
-          title="Delete account?"
+          title={tr('Delete account?')}
           onClose={() => setConfirm(null)}
           footer={
             <>
               <button className="btn" onClick={() => setConfirm(null)}>
-                Cancel
+                {tr('Cancel')}
               </button>
               <button className="btn danger" disabled={busy} onClick={() => run(deleteAccount)}>
-                Delete forever
+                {tr('Delete forever')}
               </button>
             </>
           }

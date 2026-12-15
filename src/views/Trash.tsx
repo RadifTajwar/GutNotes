@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { t as tr } from '../lib/i18n'
 import * as store from '../lib/db'
 import { go } from '../lib/router'
 import type { Notebook } from '../lib/types'
@@ -43,18 +44,18 @@ export function Trash() {
   return (
     <div className="library">
       <header className="lib-header">
-        <button className="icon-btn" aria-label="Back to library" onClick={() => go.library()}>
+        <button className="icon-btn" aria-label={tr('Back to library')} onClick={() => go.library()}>
           <IconBack />
         </button>
         <div className="spacer" />
         {items.length > 0 && (
           <button className="btn danger" onClick={() => setConfirm('all')}>
-            Empty trash
+            {tr('Empty trash')}
           </button>
         )}
       </header>
       <nav className="crumbs">
-        <button className="current">Trash</button>
+        <button className="current">{tr('Trash')}</button>
       </nav>
       {items.length === 0 ? (
         <div className="empty">
@@ -74,10 +75,10 @@ export function Trash() {
                   </span>
                 </div>
                 <button className="btn" onClick={() => restore(n)}>
-                  Restore
+                  {tr('Restore')}
                 </button>
                 <button className="btn" onClick={() => setConfirm(n)}>
-                  Delete forever
+                  {tr('Delete forever')}
                 </button>
               </div>
             )
@@ -91,7 +92,7 @@ export function Trash() {
           footer={
             <>
               <button className="btn" onClick={() => setConfirm(null)}>
-                Cancel
+                {tr('Cancel')}
               </button>
               <button
                 className="btn danger"
@@ -101,7 +102,7 @@ export function Trash() {
                   await destroy(list)
                 }}
               >
-                Delete forever
+                {tr('Delete forever')}
               </button>
             </>
           }

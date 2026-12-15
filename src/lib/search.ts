@@ -3,6 +3,7 @@ import * as store from './db'
 import { openPdf, PT_TO_UNITS } from './pdf'
 import { textBox } from './geometry'
 import { isUnlocked } from './lock'
+import { htmlToText } from './richtext'
 import type { Notebook, Page, TextLine } from './types'
 
 export type HitSource = 'text' | 'pdf' | 'ink' | 'title'
@@ -105,8 +106,16 @@ export async function searchAll(query: string, signal?: { cancelled: boolean }):
   for (const nb of notebooks) {
     if (signal?.cancelled) break
     if (nb.lock && !isUnlocked(nb.id)) continue // locked notebooks stay out of search
-    const pages = await store.getPages(nb)
     const hits: NotebookResult['hits'] = []
+    if (nb.kind === 'document') {
+      const text = htmlToText(nb.doc?.html ?? '')
+      const at = norm(text).indexOf(q)
+      if (at >= 0) hits.push({ source: 'text', pageId: nb.pageIds[0] ?? '', box: { x: 0, y: 0, w: 0, h: 0 }, snippet: snippetAround(text, at, q.length), pageIndex: 0 })
+      const titleMatch = norm(nb.title).includes(q)
+      if (titleMatch || hits.length) out.push({ notebook: nb, titleMatch, hits })
+      continue
+    }
+    const pages = await store.getPages(nb)
     for (let i = 0; i < pages.length; i++) for (const h of await searchPage(pages[i], query)) hits.push({ ...h, pageIndex: i })
     const titleMatch = norm(nb.title).includes(q)
     if (titleMatch || hits.length) out.push({ notebook: nb, titleMatch, hits })

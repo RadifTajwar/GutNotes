@@ -21,7 +21,7 @@ async function liveShare(token: string): Promise<Share | null> {
   return row && !row.revoked ? row : null
 }
 
-async function notebookOf(userId: string, id: string) {
+export async function notebookOf(userId: string, id: string) {
   const [row] = await (await db())
     .select()
     .from(schema.items)
@@ -82,6 +82,22 @@ async function commentAccess(c: Context, ownerId: string | undefined, notebookId
   }
   if (!s || (ownerId && ownerId !== s.userId)) return null
   return { ownerId: s.userId, session: s, isOwner: true, canWrite: true }
+}
+
+/**
+ * For a share link that belongs to teams: can this person edit through it?
+ * null = not a team link (the link's own setting applies).
+ */
+export async function teamEditAllowed(token: string, userId: string | undefined): Promise<boolean | null> {
+  const d = await db()
+  const rows = await d.select({ teamId: schema.teamNotebooks.teamId }).from(schema.teamNotebooks).where(eq(schema.teamNotebooks.token, token))
+  if (!rows.length) return null
+  if (!userId) return false
+  const ms = await d
+    .select({ role: schema.teamMembers.role })
+    .from(schema.teamMembers)
+    .where(and(eq(schema.teamMembers.userId, userId), inArray(schema.teamMembers.teamId, rows.map((r) => r.teamId))))
+  return ms.some((m) => m.role !== 'viewer')
 }
 
 export const share = new Hono<AppEnv>()
@@ -206,7 +222,7 @@ share.get('/:token', async (c) => {
     ownerName: owner?.name ?? 'Someone',
     allowCopy: sh.allowCopy,
     allowComments: sh.allowComments,
-    allowEdit: sh.allowEdit,
+    allowEdit: sh.allowEdit && (await teamEditAllowed(sh.token, s?.userId)) !== false,
     live: !!(env.REALTIME_URL && env.REALTIME_SECRET),
     isOwner: s?.userId === sh.userId,
     signedIn: !!s,
@@ -252,6 +268,7 @@ share.post(
   async (c) => {
     const sh = await liveShare(c.req.param('token'))
     if (!sh || !sh.allowEdit) return c.json({ error: 'This link does not allow editing' }, 403)
+    if ((await teamEditAllowed(sh.token, c.get('session').userId)) === false) return c.json({ error: 'Your role in this team can view but not edit' }, 403)
     const { pageId, add, remove } = c.req.valid('json')
     const nb = await notebookOf(sh.userId, sh.notebookId)
     if (!nb || nb.lock || nb.trashedAt || !(nb.pageIds ?? []).includes(pageId)) return c.json({ error: 'Page not found' }, 404)
@@ -295,7 +312,7 @@ live.post('/ticket', json(z.object({ notebookId: z.string().min(1).max(64), toke
     const sh = await liveShare(token)
     if (!sh || sh.notebookId !== notebookId) return c.json({ error: 'Not found' }, 404)
     ownerId = sh.userId
-    canEdit = sh.allowEdit && !!s
+    canEdit = sh.allowEdit && !!s && (await teamEditAllowed(sh.token, s.userId)) !== false
   } else {
     if (!s) return c.json({ error: 'Not signed in' }, 401)
     const d = await db()

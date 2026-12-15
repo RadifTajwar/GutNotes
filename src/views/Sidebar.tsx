@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { t as tr } from '../lib/i18n'
 import { pageThumbnail } from '../lib/render'
 import { pageH, pageW, type OutlineEntry, type Page } from '../lib/types'
 import { Menu } from '../components/Modal'
@@ -59,10 +60,10 @@ export function Sidebar(props: {
     <aside className="sidebar" onPointerDown={(e) => e.stopPropagation()}>
       <div className="seg small side-tabs">
         <button className={tab === 'pages' ? 'on' : ''} onClick={() => setTab('pages')}>
-          Pages
+          {tr('Pages')}
         </button>
         <button className={tab === 'outline' ? 'on' : ''} onClick={() => setTab('outline')}>
-          Outline
+          {tr('Outline')}
         </button>
       </div>
       {tab === 'pages' ? (
@@ -125,12 +126,11 @@ export function Sidebar(props: {
             </div>
           ))}
           <button className="add-page" onClick={props.onAddPage}>
-            <IconPlus /> Add page
-          </button>
+            <IconPlus /> {tr('Add page')}</button>
         </div>
       ) : (
         <div className="outline">
-          {props.outline.length === 0 && <p className="muted">No outline entries yet. Use “Add to outline” on a page to add one.</p>}
+          {props.outline.length === 0 && <p className="muted">{tr('No outline entries yet. Use “Add to outline” on a page to add one.')}</p>}
           {props.outline.map((o) => {
             const idx = props.pages.findIndex((p) => p.id === o.pageId)
             return (
@@ -140,7 +140,7 @@ export function Sidebar(props: {
                 <div className="card-menu">
                   <button
                     className="icon-btn"
-                    aria-label="Outline entry options"
+                    aria-label={tr('Outline entry options')}
                     onClick={(e) => {
                       e.stopPropagation()
                       setMenu(menu === o.id ? null : o.id)

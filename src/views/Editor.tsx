@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { t as tr } from '../lib/i18n'
 import * as store from '../lib/db'
 import { go } from '../lib/router'
 import { newId } from '../lib/id'
@@ -38,6 +39,11 @@ import { Sidebar, type PageAction } from './Sidebar'
 import { download, exportPdf, pageToPng, printPages, safeName } from '../lib/export'
 import { copyPagesTo, pdfToPages } from '../lib/importers'
 import { getFile, saveFile } from '../lib/files'
+import { attachAt, pruneLinks, routeConnectors, snapMove } from '../lib/diagram'
+import { hiddenLayers, isHidden, layerOrder, layerView, tagNew } from '../lib/layers'
+import { LayersPanel } from './LayersPanel'
+import { GalleryDialog } from './Gallery'
+import { templatePage } from '../lib/gallery'
 import { AiPanel, SpellMarks, type AiTab, type SelectionSnapshot, type SpellMark } from './AiPanel'
 import { canvasToImage, markdownToPlain, transcribe } from '../lib/ai'
 import { textToPages } from '../lib/office'
@@ -98,6 +104,19 @@ function selectionBox(page: Page, sel: Selection): Box | null {
     ...(page.texts ?? []).filter((t) => sel.texts.has(t.id)).map(textBox),
     ...(page.images ?? []).filter((i) => sel.images.has(i.id)),
   ])
+}
+
+/** Whiteboards grow to the right and down when content comes near an edge. */
+const GROW_MARGIN = 400
+const GROW_STEP = 1600
+function growBoard(page: Page): Page {
+  const box = unionBox([...page.strokes.map(strokeBox), ...(page.texts ?? []).map(textBox), ...(page.images ?? []), ...(page.stickies ?? [])])
+  if (!box) return page
+  const w = pageW(page)
+  const h = pageH(page)
+  const nw = box.x + box.w > w - GROW_MARGIN ? w + GROW_STEP : w
+  const nh = box.y + box.h > h - GROW_MARGIN ? h + GROW_STEP : h
+  return nw === w && nh === h ? page : { ...page, w: nw, h: nh }
 }
 
 function applyTransform(page: Page, sel: Selection, t: Transform): Page {
@@ -259,6 +278,12 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const [studyOpen, setStudyOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
+  const [layersOpen, setLayersOpen] = useState(false)
+  const [galleryOpen, setGalleryOpen] = useState(false)
+  const [activeLayer, setActiveLayer] = useState('')
+  const activeLayerRef = useRef('')
+  activeLayerRef.current = activeLayer
+  const hiddenRef = useRef<Set<string>>(new Set())
   const [aiTab, setAiTab] = useState<AiTab>('ask')
   const [spellMarks, setSpellMarks] = useState<Record<string, SpellMark[]>>({})
   /** A stylus button (S Pen, eraser end) turns the pen into an eraser for that stroke. */
@@ -427,8 +452,10 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     (next: Page, before?: Page) => {
       const prev = before ?? getPage(next.id)
       if (!prev) return
-      putPage(next)
-      pushAction([{ pageId: next.id, before: prev, after: next }])
+      const routed = routeConnectors(pruneLinks(tagNew(prev, next, activeLayerRef.current)))
+      const grown = nbRef.current?.kind === 'whiteboard' ? growBoard(routed) : routed
+      putPage(grown)
+      pushAction([{ pageId: next.id, before: prev, after: grown }])
     },
     [putPage, pushAction],
   )
@@ -695,7 +722,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     const tapes = page.tapes?.filter((t) => !(px > t.x - r && px < t.x + t.w + r && py > t.y - r && py < t.y + t.h + r))
     if (tapes && tapes.length !== page.tapes?.length) changed = true
     for (const s of page.strokes) {
-      if (s.locked || (settings.eraseHighlighterOnly && s.tool !== 'highlighter')) {
+      if (s.locked || isHidden(s, hiddenRef.current) || (settings.eraseHighlighterOnly && s.tool !== 'highlighter')) {
         strokes.push(s)
         continue
       }
@@ -718,17 +745,18 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     const page = getPage(pid)
     if (!page || path.length < 3) return null
     const sel = emptySel(pid)
+    const hid = hiddenRef.current
     for (const s of page.strokes) {
-      if (s.locked) continue
+      if (s.locked || isHidden(s, hid)) continue
       const inside = s.points.filter(([x, y]) => pointInPolygon(x, y, path)).length
       if (inside / s.points.length >= 0.5) sel.strokes.add(s.id)
     }
     for (const t of page.texts ?? []) {
       const b = textBox(t)
-      if (pointInPolygon(b.x + b.w / 2, b.y + b.h / 2, path)) sel.texts.add(t.id)
+      if (!isHidden(t, hid) && pointInPolygon(b.x + b.w / 2, b.y + b.h / 2, path)) sel.texts.add(t.id)
     }
     for (const im of page.images ?? []) {
-      if (im.locked) continue
+      if (im.locked || isHidden(im, hid)) continue
       if (pointInPolygon(im.x + im.w / 2, im.y + im.h / 2, path)) sel.images.add(im.id)
     }
     return selCount(sel) ? sel : null
@@ -874,6 +902,46 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       setBusy(null)
       flash(e instanceof Error ? e.message : 'Transcription failed')
     }
+  }
+  /** The single shape selected, if that's all the selection is: it gets dots to grow a diagram. */
+  const soleShape = (() => {
+    if (!selection || selection.texts.size || selection.images.size || selection.strokes.size !== 1) return null
+    const page = pages.find((p) => p.id === selection.pageId)
+    const s = page?.strokes.find((x) => selection.strokes.has(x.id))
+    return s && s.shape && !s.link && page ? { page, s } : null
+  })()
+  const addLinkedShape = (dir: 'n' | 'e' | 's' | 'w') => {
+    if (!soleShape) return
+    const page = getPage(soleShape.page.id)
+    const s = page?.strokes.find((x) => x.id === soleShape.s.id)
+    if (!page || !s) return
+    const b = strokeBox(s)
+    const gap = 110
+    const t = { dx: dir === 'e' ? b.w + gap : dir === 'w' ? -(b.w + gap) : 0, dy: dir === 's' ? b.h + gap : dir === 'n' ? -(b.h + gap) : 0, scale: 1, ox: 0, oy: 0 }
+    const copy: Stroke = { ...transformStroke(s, t), id: newId(), locked: undefined }
+    const arrow: Stroke = { id: newId(), tool: 'pen', color: s.color, size: Math.max(2, Math.min(4, s.size)), pressure: false, shape: true, points: s.points.slice(0, 2), link: { from: s.id, to: copy.id, arrow: true } }
+    commit({ ...page, strokes: [...page.strokes, copy, arrow] })
+    const next = emptySel(page.id)
+    next.strokes.add(copy.id)
+    setSelection(next)
+  }
+  /** Removes a layer and everything on it, as one undoable step for the page content. */
+  const deleteLayer = (id: string) => {
+    const n = nbRef.current
+    if (!n || !id) return
+    const changes = pagesRef.current
+      .map((p) => {
+        const strokes = p.strokes.filter((s) => s.layer !== id)
+        const texts = p.texts?.filter((t) => t.layer !== id)
+        const images = p.images?.filter((i) => i.layer !== id)
+        if (strokes.length === p.strokes.length && texts?.length === p.texts?.length && images?.length === p.images?.length) return null
+        return { pageId: p.id, before: p, after: { ...p, strokes, texts, images } }
+      })
+      .filter((c): c is NonNullable<typeof c> => !!c)
+    for (const c of changes) putPage(c.after)
+    pushAction(changes)
+    if (activeLayerRef.current === id) setActiveLayer('')
+    void saveNotebook({ ...n, layers: (n.layers ?? []).filter((l) => l.id !== id) })
   }
   const saveCards = (cards: Flashcard[]) => nbRef.current && void saveNotebook({ ...nbRef.current, cards })
 
@@ -1323,8 +1391,32 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       return
     }
     if (g.kind === 'move') {
-      g.t = { dx: x - g.start[0], dy: y - g.start[1], scale: 1, ox: 0, oy: 0 }
-      putPage(applyTransform(g.base, selRef.current!, g.t), false)
+      const sel = selRef.current!
+      let dx = x - g.start[0]
+      let dy = y - g.start[1]
+      const box = selectionBox(g.base, sel)
+      const lc = liveCtx(g.pageId)
+      if (box && !e.altKey) {
+        const skip = new Set([...sel.strokes, ...sel.texts, ...sel.images])
+        const snap = snapMove(g.base, box, skip, dx, dy, 6 / currentZoom.current, pageW(g.base), pageH(g.base))
+        dx = snap.dx
+        dy = snap.dy
+        if (lc) {
+          lc.ctx.save()
+          lc.ctx.strokeStyle = '#e0457b'
+          lc.ctx.lineWidth = 1 / currentZoom.current
+          lc.ctx.setLineDash([4 / currentZoom.current, 3 / currentZoom.current])
+          for (const gd of snap.guides) {
+            lc.ctx.beginPath()
+            if (gd.axis === 'v') (lc.ctx.moveTo(gd.at, gd.from - 12), lc.ctx.lineTo(gd.at, gd.to + 12))
+            else (lc.ctx.moveTo(gd.from - 12, gd.at), lc.ctx.lineTo(gd.to + 12, gd.at))
+            lc.ctx.stroke()
+          }
+          lc.ctx.restore()
+        }
+      }
+      g.t = { dx, dy, scale: 1, ox: 0, oy: 0 }
+      putPage(routeConnectors(applyTransform(g.base, sel, g.t)), false)
       return
     }
     if (g.kind === 'scale') {
@@ -1336,7 +1428,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       const cy = g.corner.includes('n') ? b.y : b.y + b.h
       const k = Math.max(0.1, Math.max(Math.abs(x - ox) / Math.max(1, Math.abs(cx - ox)), Math.abs(y - oy) / Math.max(1, Math.abs(cy - oy))))
       g.t = { dx: 0, dy: 0, scale: k, ox, oy }
-      putPage(applyTransform(g.base, selRef.current!, g.t), false)
+      putPage(routeConnectors(applyTransform(g.base, selRef.current!, g.t)), false)
       return
     }
     if (g.kind === 'shape') {
@@ -1421,7 +1513,16 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         if (cancelled || !page || g.stroke.points.length < 2) return
         const b = strokeBox(g.stroke)
         if (b.w < 4 + g.stroke.size && b.h < 4 + g.stroke.size) return
-        commit({ ...page, strokes: [...page.strokes, g.stroke] })
+        let st = g.stroke
+        if (settings.shapeKind === 'line' || settings.shapeKind === 'arrow') {
+          // A line or arrow drawn from or to an object becomes a connector that follows it.
+          const [x0, y0] = st.points[0]
+          const [x1, y1] = st.points[1]
+          const from = attachAt(page, x0, y0)
+          const to = attachAt(page, x1, y1, from)
+          if (from || to) st = { ...st, link: { from, to, arrow: settings.shapeKind === 'arrow' } }
+        }
+        commit({ ...page, strokes: [...page.strokes, st] })
         return
       }
       case 'erase': {
@@ -1435,6 +1536,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         return
       }
       case 'move': {
+        clearLive(g.pageId)
         const sel = selRef.current
         if (!sel) return
         if (cancelled) {
@@ -1772,8 +1874,11 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     const title = nbRef.current?.title ?? 'Notebook'
     setBusy(kind === 'pdf' ? 'Making PDF…' : kind === 'print' ? 'Preparing to print…' : 'Saving image…')
     try {
-      if (kind === 'pdf') download(await exportPdf(title, pagesRef.current), `${safeName(title)}.pdf`)
-      else if (kind === 'print') await printPages(pagesRef.current)
+      // Hidden layers are left out, so hiding layers is how you export chosen ones.
+      const order = layerOrder(nbRef.current)
+      const visible = pagesRef.current.map((p) => layerView(p, hiddenRef.current, order))
+      if (kind === 'pdf') download(await exportPdf(title, visible), `${safeName(title)}.pdf`)
+      else if (kind === 'print') await printPages(visible)
       else return pageAction(currentPageRef.current, 'exportImage')
     } finally {
       setBusy(null)
@@ -1812,9 +1917,9 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   if (missing)
     return (
       <div className="empty">
-        <p>This notebook doesn't exist anymore.</p>
+        <p>{tr('This notebook doesn\'t exist anymore.')}</p>
         <button className="btn primary" onClick={() => go.library()}>
-          Back to library
+          {tr('Back to library')}
         </button>
       </div>
     )
@@ -1837,6 +1942,9 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     )
 
   const cur = pages[currentPage]
+  const hidden = hiddenLayers(nb)
+  const order = layerOrder(nb)
+  hiddenRef.current = hidden
   const selPage = selection ? pages.find((p) => p.id === selection.pageId) : undefined
   const selBox = selection && selPage ? selectionBox(selPage, selection) : null
   const dragging = gesture.current?.kind === 'move' || gesture.current?.kind === 'scale'
@@ -1847,16 +1955,16 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     <div className={`editor ${presenting ? 'presenting' : ''} ${readOnly ? 'read-only' : ''}`} ref={editorRef}>
       {!presenting && <TabStrip current={id} />}
       <header className="ed-header">
-        <button className="icon-btn" aria-label="Back to library" onClick={() => go.library(nb?.folderId ?? null)}>
+        <button className="icon-btn" aria-label={tr('Back to library')} onClick={() => go.library(nb?.folderId ?? null)}>
           <IconBack />
         </button>
-        <button className={`icon-btn ${sidebar ? 'on' : ''}`} aria-label="Show pages" title="Pages and outline" onClick={() => setSidebar((v) => !v)}>
+        <button className={`icon-btn ${sidebar ? 'on' : ''}`} aria-label={tr('Show pages')} title={tr('Pages and outline')} onClick={() => setSidebar((v) => !v)}>
           <IconPages />
         </button>
         {nb && (
           <input
             className="title-input"
-            aria-label="Notebook title"
+            aria-label={tr('Notebook title')}
             defaultValue={nb.title}
             key={nb.id}
             onBlur={(e) => {
@@ -1868,26 +1976,26 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
           />
         )}
         <div className="spacer" />
-        <button className="icon-btn" aria-label="Undo" disabled={!undoStack.current.length} onClick={undo}>
+        <button className="icon-btn" aria-label={tr('Undo')} disabled={!undoStack.current.length} onClick={undo}>
           <IconUndo />
         </button>
-        <button className="icon-btn" aria-label="Redo" disabled={!redoStack.current.length} onClick={redo}>
+        <button className="icon-btn" aria-label={tr('Redo')} disabled={!redoStack.current.length} onClick={redo}>
           <IconRedo />
         </button>
         <div className="divider" />
         <div className="zoom">
-          <button className="icon-btn" aria-label="Zoom out" onClick={() => zoomTo(zoom / 1.2)}>
+          <button className="icon-btn" aria-label={tr('Zoom out')} onClick={() => zoomTo(zoom / 1.2)}>
             <IconMinus />
           </button>
           <span>{Math.round(zoom * 100)}%</span>
-          <button className="icon-btn" aria-label="Zoom in" onClick={() => zoomTo(zoom * 1.2)}>
+          <button className="icon-btn" aria-label={tr('Zoom in')} onClick={() => zoomTo(zoom * 1.2)}>
             <IconPlus />
           </button>
         </div>
         <div className="divider" />
         <button
           className={`icon-btn ${stylusOnly ? 'on' : ''}`}
-          aria-label="Draw with stylus only"
+          aria-label={tr('Draw with stylus only')}
           title={stylusOnly ? 'Stylus only: fingers scroll and zoom' : 'Fingers and stylus both draw'}
           onClick={() => setStylusOnly((v) => !v)}
         >
@@ -1896,57 +2004,63 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         <button
           className={`icon-btn ${audioOpen ? 'on' : ''} ${recStart ? 'recording' : ''}`}
           aria-label={recStart ? 'Recording audio' : 'Audio recordings'}
-          title="Record audio while you write"
+          title={tr('Record audio while you write')}
           onClick={() => setAudioOpen((v) => !v)}
         >
           <IconMic />
         </button>
-        <button className={`icon-btn ${timerOpen ? 'on' : ''}`} aria-label="Time keeper" title="Stopwatch and timer" onClick={() => setTimerOpen((v) => !v)}>
+        <button className={`icon-btn ${timerOpen ? 'on' : ''}`} aria-label={tr('Time keeper')} title={tr('Stopwatch and timer')} onClick={() => setTimerOpen((v) => !v)}>
           <IconTimer />
         </button>
         <button
           className={`icon-btn ${readOnly ? 'on' : ''}`}
-          aria-label="Read-only mode"
+          aria-label={tr('Read-only mode')}
           aria-pressed={readOnly}
           title={readOnly ? 'Read-only: tap to edit again' : 'Read-only: browse without making marks'}
           onClick={() => setReadOnly((v) => !v)}
         >
           <IconEye />
         </button>
-        <button className="icon-btn" aria-label="Present" title="Present full screen with a laser pointer" onClick={() => void togglePresent()}>
+        <button className="icon-btn" aria-label={tr('Present')} title={tr('Present full screen with a laser pointer')} onClick={() => void togglePresent()}>
           <IconPresent />
         </button>
-        <button className="icon-btn" aria-label="Share" title="Share a view link" onClick={() => setShareOpen(true)}>
+        <button className="icon-btn" aria-label={tr('Share')} title={tr('Share a view link')} onClick={() => setShareOpen(true)}>
           <IconShare />
         </button>
         <button
           className={`icon-btn ${commentsOpen ? 'on' : ''}`}
-          aria-label="Comments"
-          title="Comments"
+          aria-label={tr('Comments')}
+          title={tr('Comments')}
           onClick={() => (setCommentsOpen((v) => !v), setPlacingComment(false), setAiOpen(false))}
         >
           <IconComment />
           {openComments > 0 && <span className="badge">{openComments}</span>}
         </button>
-        <button className={`icon-btn ${aiOpen ? 'on' : ''}`} aria-label="AI assistant" title="AI: ask, summarize, quiz, mind map" onClick={() => (aiOpen ? setAiOpen(false) : openAi(selection ? 'selection' : 'ask'))}>
+        <button className={`icon-btn ${aiOpen ? 'on' : ''}`} aria-label={tr('AI assistant')} title={tr('AI: ask, summarize, quiz, mind map')} onClick={() => (aiOpen ? setAiOpen(false) : openAi(selection ? 'selection' : 'ask'))}>
           <IconSparkle />
         </button>
-        <button className={`icon-btn ${findOpen ? 'on' : ''}`} aria-label="Find in notebook" title="Find (Ctrl/Cmd+F)" onClick={() => setFindOpen((v) => !v)}>
+        <button className={`icon-btn ${findOpen ? 'on' : ''}`} aria-label={tr('Find in notebook')} title={tr('Find (Ctrl/Cmd+F)')} onClick={() => setFindOpen((v) => !v)}>
           <IconSearch />
         </button>
         <LivePeers live={live} />
-        <span className="page-count">{pages.length ? `${currentPage + 1} / ${pages.length}` : ''}</span>
+        <span className="page-count">{nb?.kind === 'whiteboard' ? tr('Whiteboard') : pages.length ? `${currentPage + 1} / ${pages.length}` : ''}</span>
         <div className="new-wrap">
-          <button className="icon-btn" aria-label="More" onClick={() => setPagesMenu((v) => !v)}>
+          <button className="icon-btn" aria-label={tr('More')} onClick={() => setPagesMenu((v) => !v)}>
             <IconMore />
           </button>
           {pagesMenu && (
             <Menu
               onClose={() => setPagesMenu(false)}
               items={[
-                { label: 'Add page after this one', onSelect: addPage },
-                { label: 'Insert PDF pages…', onSelect: () => pdfInput.current?.click() },
+                ...(nb?.kind === 'whiteboard'
+                  ? []
+                  : [
+                      { label: 'Add page after this one', onSelect: addPage },
+                      { label: 'Insert PDF pages…', onSelect: () => pdfInput.current?.click() },
+                    ]),
                 { label: 'Paper, size and template…', onSelect: () => setTemplateDialog(true) },
+                ...(nb?.kind === 'whiteboard' ? [] : [{ label: 'Insert template page…', onSelect: () => setGalleryOpen(true) }]),
+                { label: nb?.layers?.length ? `Layers (${nb.layers.length + 1})…` : 'Layers…', onSelect: () => setLayersOpen(true) },
                 ...(readClip() ? [{ label: 'Paste', onSelect: () => pasteClip(readClip()!) }] : []),
                 { label: 'New flashcard…', onSelect: () => setCardDraft({}) },
                 ...(nb?.cards?.length ? [{ label: `Study flashcards (${nb.cards.length})`, onSelect: () => setStudyOpen(true) }] : []),
@@ -2022,7 +2136,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         <div className="ed-main">
           {!readOnly && !presenting && settings.toolbarHidden && (
             <button className={`toolbar-tab pos-${settings.toolbarPos}`} onClick={() => set({ toolbarHidden: false })}>
-              Show tools
+              {tr('Show tools')}
             </button>
           )}
           {!readOnly && !presenting && !settings.toolbarHidden && (
@@ -2052,7 +2166,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
             <>
               <div className="present-hint">Laser pointer · arrow keys change page · Esc to exit</div>
               <button className="btn present-exit" onClick={() => (document.fullscreenElement ? void document.exitFullscreen() : undefined, setPresenting(false))}>
-                Exit
+                {tr('Exit')}
               </button>
             </>
           )}
@@ -2083,10 +2197,10 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
             {zoom > 0 && (
               <div className="stack" ref={stackRef} style={horizontal ? { gap: PAGE_GAP * zoom } : { width: maxW * zoom, gap: PAGE_GAP * zoom }}>
                 {pages.map((p, i) => (
-                  <PageView key={p.id} page={playback ? replayPage(p, playback) : p} zoom={zoom} index={i} register={register}>
+                  <PageView key={p.id} page={layerView(playback ? replayPage(p, playback) : p, hidden, order)} zoom={zoom} index={i} register={register}>
                     {p.texts?.length ? (
                       <TextLayer
-                        texts={p.texts}
+                        texts={hidden.size ? p.texts.filter((x) => !isHidden(x, hidden)) : p.texts}
                         zoom={zoom}
                         interactive={tool === 'text'}
                         editingId={editingText?.pageId === p.id ? editingText.id : null}
@@ -2170,6 +2284,25 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                         onDismiss={(mid) => setSpellMarks((m) => ({ ...m, [p.id]: m[p.id].filter((x) => x.id !== mid) }))}
                       />
                     ) : null}
+                    {soleShape && selBox && soleShape.page.id === p.id && !dragging && !readOnly && (
+                      <>
+                        {(['e', 's', 'w'] as const).map((d) => (
+                          <button
+                            key={d}
+                            className="link-dot"
+                            aria-label={`Add a connected shape ${d === 's' ? 'below' : d === 'e' ? 'to the right' : 'to the left'}`}
+                            style={{
+                              left: (d === 'e' ? selBox.x + selBox.w + 22 : d === 'w' ? selBox.x - 22 : selBox.x + selBox.w / 2) * zoom,
+                              top: (d === 's' ? selBox.y + selBox.h + 22 : selBox.y + selBox.h / 2) * zoom,
+                            }}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={() => addLinkedShape(d)}
+                          >
+                            +
+                          </button>
+                        ))}
+                      </>
+                    )}
                     {selBox && selection?.pageId === p.id && (
                       <SelectionFrame
                         box={selBox}
@@ -2219,6 +2352,27 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
               onJump={scrollToPage}
               onSpell={(pid, marks) => setSpellMarks((m) => ({ ...m, [pid]: marks }))}
               onClose={() => setAiOpen(false)}
+            />
+          )}
+          {galleryOpen && nb && (
+            <GalleryDialog
+              mode="insert"
+              onPick={(tpl) => {
+                setGalleryOpen(false)
+                void insertPages(currentPageRef.current + 1, [templatePage(tpl, nb.id)])
+              }}
+              onClose={() => setGalleryOpen(false)}
+            />
+          )}
+          {layersOpen && nb && (
+            <LayersPanel
+              nb={nb}
+              active={activeLayer}
+              onActive={setActiveLayer}
+              onSave={(n) => void saveNotebook(n)}
+              onDeleteLayer={deleteLayer}
+              onExport={() => void runExport('pdf')}
+              onClose={() => setLayersOpen(false)}
             />
           )}
           {timerOpen && <TimeKeeper onClose={() => setTimerOpen(false)} />}
@@ -2280,12 +2434,12 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       )}
       {confirmDelete !== null && (
         <Modal
-          title="Delete this page?"
+          title={tr('Delete this page?')}
           onClose={() => setConfirmDelete(null)}
           footer={
             <>
               <button className="btn" onClick={() => setConfirmDelete(null)}>
-                Cancel
+                {tr('Cancel')}
               </button>
               <button
                 className="btn danger"
@@ -2295,7 +2449,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                   void deletePageAt(i)
                 }}
               >
-                Delete
+                {tr('Delete')}
               </button>
             </>
           }
@@ -2316,7 +2470,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         />
       )}
       {helpOpen && (
-        <Modal title="Keyboard shortcuts" onClose={() => setHelpOpen(false)}>
+        <Modal title={tr('Keyboard shortcuts')} onClose={() => setHelpOpen(false)}>
           <table className="shortcut-table">
             <tbody>
               {SHORTCUTS.map(([k, v]) => (
@@ -2369,15 +2523,15 @@ export function LanguageDialog(props: { value: string; onPick: (l: string) => vo
   const [v, setV] = useState(props.value)
   return (
     <Modal
-      title="Handwriting recognition"
+      title={tr('Handwriting recognition')}
       onClose={props.onClose}
       footer={
         <>
           <button className="btn" onClick={props.onClose}>
-            Cancel
+            {tr('Cancel')}
           </button>
           <button className="btn primary" onClick={() => props.onPick(v)}>
-            Save
+            {tr('Save')}
           </button>
         </>
       }
@@ -2386,7 +2540,7 @@ export function LanguageDialog(props: { value: string; onPick: (l: string) => vo
         GutNotes reads your handwriting on this device so you can search it. English works offline; other languages download once (a few MB) the first time they're used.
       </p>
       <label className="field">
-        <span>Language</span>
+        <span>{tr('Language')}</span>
         <select className="text-input" value={v} onChange={(e) => setV(e.target.value)}>
           {OCR_LANGUAGES.map((l) => (
             <option key={l.id} value={l.id}>
@@ -2423,7 +2577,7 @@ function NotebookPicker(props: { title: string; exclude?: string; onClose: () =>
   return (
     <Modal title={props.title} onClose={props.onClose}>
       <div className="move-list">
-        {list.length === 0 && <p>There are no other notebooks yet.</p>}
+        {list.length === 0 && <p>{tr('There are no other notebooks yet.')}</p>}
         {list.map((n) => (
           <button key={n.id} onClick={() => props.onPick(n)}>
             <span className="dot" style={{ background: n.cover }} /> {n.title}
@@ -2449,10 +2603,10 @@ function PromptDialog(props: { title: string; label: string; initial: string; on
       footer={
         <>
           <button className="btn" onClick={props.onClose}>
-            Cancel
+            {tr('Cancel')}
           </button>
           <button className="btn primary" disabled={!ok} onClick={submit}>
-            OK
+            {tr('OK')}
           </button>
         </>
       }
@@ -2488,15 +2642,15 @@ function PaperDialog(props: {
   }
   return (
     <Modal
-      title="Paper, size and template"
+      title={tr('Paper, size and template')}
       onClose={props.onClose}
       footer={
         <>
           <button className="btn" onClick={() => props.onApply(true, patch(), file ?? undefined)}>
-            Apply to all pages
+            {tr('Apply to all pages')}
           </button>
           <button className="btn primary" onClick={() => props.onApply(false, patch(), file ?? undefined)}>
-            Apply to this page
+            {tr('Apply to this page')}
           </button>
         </>
       }
@@ -2515,7 +2669,7 @@ function PaperDialog(props: {
         </label>
       </div>
       <div className="field" style={{ marginTop: 16 }}>
-        <span>Paper color</span>
+        <span>{tr('Paper color')}</span>
         <div className="seg">
           {(Object.keys(PAPER_COLORS) as PaperColor[]).map((k) => (
             <button key={k} className={k === c ? 'on' : ''} onClick={() => setC(k)}>
@@ -2526,12 +2680,12 @@ function PaperDialog(props: {
       </div>
       {t !== 'blank' && !file && (
         <div className="field">
-          <span>Line spacing and colour</span>
+          <span>{tr('Line spacing and colour')}</span>
           <div className="row">
-            <input type="range" min={14} max={60} step={2} value={spacing} aria-label="Line spacing" onChange={(e) => setSpacing(+e.target.value)} />
+            <input type="range" min={14} max={60} step={2} value={spacing} aria-label={tr('Line spacing')} onChange={(e) => setSpacing(+e.target.value)} />
             <span className="muted">{spacing}px</span>
-            <input type="color" aria-label="Line colour" value={lineColor || PAPER_COLORS[c].line} onChange={(e) => setLineColor(e.target.value)} />
-            {lineColor && <button className="btn" onClick={() => setLineColor('')}>Default</button>}
+            <input type="color" aria-label={tr('Line colour')} value={lineColor || PAPER_COLORS[c].line} onChange={(e) => setLineColor(e.target.value)} />
+            {lineColor && <button className="btn" onClick={() => setLineColor('')}>{tr('Default')}</button>}
           </div>
         </div>
       )}
@@ -2544,8 +2698,8 @@ function PaperDialog(props: {
             ))}
           </select>
           <div className="seg small">
-            <button className={!landscape ? 'on' : ''} onClick={() => setLandscape(false)}>Portrait</button>
-            <button className={landscape ? 'on' : ''} onClick={() => setLandscape(true)}>Landscape</button>
+            <button className={!landscape ? 'on' : ''} onClick={() => setLandscape(false)}>{tr('Portrait')}</button>
+            <button className={landscape ? 'on' : ''} onClick={() => setLandscape(true)}>{tr('Landscape')}</button>
           </div>
         </div>
       </div>

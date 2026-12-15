@@ -16,9 +16,13 @@ export function clientIp(c: Context) {
  * 2. A custom header is required; browsers won't let another origin add it
  *    without a CORS preflight, and this API answers no preflights.
  * 3. If the browser sends Origin, it must be our own.
+ * The assistant connector (/api/mcp) is exempt: it ignores cookies and
+ * needs an access key instead, so a forged request has nothing to ride on.
  */
 export const csrf: MiddlewareHandler = async (c, next) => {
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
+  // The assistant connector is called by other apps with an access key, never with the session cookie.
+  const keyAuthed = c.req.path === '/api/mcp' || c.req.path.startsWith('/api/mcp/')
+  if (!keyAuthed && !['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
     if (c.req.header('x-gutnotes') !== '1') throw new HTTPException(403, { message: 'Missing CSRF header' })
     const origin = c.req.header('origin')
     if (origin && origin !== env.APP_ORIGIN && origin !== new URL(c.req.url).origin)
