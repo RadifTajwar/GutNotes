@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { GalleryDialog } from './Gallery'
+import { TeamsView } from './Teams'
 import { templatePage, type GalleryTemplate } from '../lib/gallery'
 import { getLang, LANGUAGES, setLang, t as tr } from '../lib/i18n'
 import * as store from '../lib/db'
@@ -68,7 +69,7 @@ export function Library({ folderId }: { folderId: string | null }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [sort, setSort] = useState<SortKey>(() => (localStorage.getItem('gutnotes.sort') as SortKey) ?? 'edited')
   const [view, setView] = useState<'grid' | 'list'>(() => (localStorage.getItem('gutnotes.view') as 'grid' | 'list') ?? 'grid')
-  const [filter, setFilter] = useState<'all' | 'favorites' | 'quick' | 'shared'>('all')
+  const [filter, setFilter] = useState<'all' | 'favorites' | 'quick' | 'shared' | 'teams'>(() => (sessionStorage.getItem('gutnotes.showTeams') ? (sessionStorage.removeItem('gutnotes.showTeams'), 'teams') : 'all'))
   const [cloudOpen, setCloudOpen] = useState(false)
   const [langOpen, setLangOpen] = useState(false)
   const [galleryOpen, setGalleryOpen] = useState(false)
@@ -206,7 +207,7 @@ export function Library({ folderId }: { folderId: string | null }) {
       ? notebooks.filter((n) => n.favorite)
       : filter === 'quick'
         ? notebooks.filter((n) => n.quick)
-        : filter === 'shared'
+        : filter === 'shared' || filter === 'teams'
           ? []
         : notebooks.filter((n) => n.folderId === folderId && !n.quick)
   ).sort(SORTERS[sort])
@@ -241,7 +242,7 @@ export function Library({ folderId }: { folderId: string | null }) {
       .then((r) => setSharedWithMe(r.withMe))
       .catch(() => setSharedWithMe([]))
   }, [filter])
-  const empty = filter !== 'shared' && loaded && shownFolders.length === 0 && shownNotebooks.length === 0 && !results?.length
+  const empty = filter !== 'shared' && filter !== 'teams' && loaded && shownFolders.length === 0 && shownNotebooks.length === 0 && !results?.length
 
   return (
     <div className="library">
@@ -331,6 +332,9 @@ export function Library({ folderId }: { folderId: string | null }) {
           {auth.status === 'signedIn' && (
             <button className={filter === 'shared' ? 'on' : ''} onClick={() => setFilter('shared')}>{tr('Shared with me')}</button>
           )}
+          {auth.status === 'signedIn' && (
+            <button className={filter === 'teams' ? 'on' : ''} onClick={() => setFilter('teams')}>{tr('Teams')}</button>
+          )}
         </div>
         <div className="spacer" />
         <label className="sort">
@@ -406,6 +410,7 @@ export function Library({ folderId }: { folderId: string | null }) {
         </div>
       )}
 
+      {filter === 'teams' && !q && <TeamsView notebooks={notebooks} />}
       {filter === 'shared' && !q && (
         <div className="shared-list">
           {sharedWithMe === null ? (

@@ -4,6 +4,7 @@ import { initAuth, useAuth } from './lib/auth'
 import { Library } from './views/Library'
 import { Editor } from './views/Editor'
 import { DocEditor } from './views/DocEditor'
+import { JoinTeam } from './views/Teams'
 import { useEffect, useState } from 'react'
 import * as store from './lib/db'
 import { Trash } from './views/Trash'
@@ -22,6 +23,7 @@ export default function App() {
   if (auth.status === 'signedOut') return <Auth />
   if (route.name === 'notebook') return <NotebookRoute key={route.id} id={route.id} pageId={route.pageId} />
   if (route.name === 'trash') return <Trash />
+  if (route.name === 'join') return <JoinTeam token={route.token} />
   return <Library folderId={route.folderId} />
 }
 

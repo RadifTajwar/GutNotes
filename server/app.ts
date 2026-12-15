@@ -9,6 +9,7 @@ import { files } from './routes/files.js'
 import { comments, live, share } from './routes/share.js'
 import { inbox } from './routes/inbox.js'
 import { ai } from './routes/ai.js'
+import { teams } from './routes/teams.js'
 
 export const app = new Hono<AppEnv>().basePath('/api')
 
@@ -29,6 +30,7 @@ app.route('/comments', comments)
 app.route('/inbox', inbox)
 app.route('/live', live)
 app.route('/ai', ai)
+app.route('/teams', teams)
 
 app.notFound((c) => c.json({ error: 'Not found' }, 404))
 app.onError((err, c) => {
