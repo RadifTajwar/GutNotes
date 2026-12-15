@@ -592,3 +592,5 @@ textarea.text-input { width: 100%; resize: vertical; font: inherit; }
 .layers-panel { width: 340px; top: 124px; overflow: hidden; }
 .layers-panel .row { display: flex; flex-wrap: wrap; gap: 6px; }
 .layer-name { width: 0; }
+.lang-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.lang-list .chip { font-size: 15px; padding: 8px 14px; }

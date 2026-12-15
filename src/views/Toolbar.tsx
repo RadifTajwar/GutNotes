@@ -1,4 +1,5 @@
 import type { EraserMode, PenType, ShapeKind, TextBox, Tool } from '../lib/types'
+import { t as tr } from '../lib/i18n'
 import {
   IconArrow, IconEllipse, IconEraser, IconHand, IconHighlighter, IconImage, IconLasso, IconLine, IconPen, IconRect,
   IconShapes, IconText, IconTriangle, IconTape, IconLaser, IconRuler, IconSticky, IconElements, IconZoomWindow,
@@ -97,7 +98,7 @@ export function Toolbar(props: {
   const activeSize = sizeKey in s.sizeIdx ? s.sizeIdx[sizeKey as keyof ToolSettings['sizeIdx']] : -1
 
   return (
-    <div className={`toolbar pos-${s.toolbarPos}`} role="toolbar" aria-label="Tools" onPointerDown={(e) => e.stopPropagation()}>
+    <div className={`toolbar pos-${s.toolbarPos}`} role="toolbar" aria-label={tr('Tools')} onPointerDown={(e) => e.stopPropagation()}>
       <div className="tools">
         <ToolBtn hidden={hide("Pen (P)")} label="Pen (P)" on={tool === 'pen'} onClick={() => props.setTool('pen')}><IconPen /></ToolBtn>
         <ToolBtn hidden={hide("Highlighter (H)")} label="Highlighter (H)" on={tool === 'highlighter'} onClick={() => props.setTool('highlighter')}><IconHighlighter /></ToolBtn>
@@ -105,7 +106,7 @@ export function Toolbar(props: {
         <ToolBtn hidden={hide("Lasso (L)")} label="Lasso (L)" on={tool === 'lasso'} onClick={() => props.setTool('lasso')}><IconLasso /></ToolBtn>
         <ToolBtn hidden={hide("Shapes (S)")} label="Shapes (S)" on={tool === 'shape'} onClick={() => props.setTool('shape')}><IconShapes /></ToolBtn>
         <ToolBtn hidden={hide("Text (T)")} label="Text (T)" on={tool === 'text'} onClick={() => props.setTool('text')}><IconText /></ToolBtn>
-        <label className="tool" title="Insert image" aria-label="Insert image" hidden={hide('Insert image')}>
+        <label className="tool" title={tr('Insert image')} aria-label={tr('Insert image')} hidden={hide('Insert image')}>
           <IconImage />
           <input
             type="file"
@@ -131,11 +132,11 @@ export function Toolbar(props: {
 
       {tool === 'pen' && (
         <div className="group">
-          <select className="mini-select" value={s.penType} aria-label="Pen type" onChange={(e) => set({ penType: e.target.value as PenType })}>
-            <option value="fountain">Fountain</option>
-            <option value="ball">Ballpoint</option>
-            <option value="brush">Brush</option>
-            <option value="pencil">Pencil</option>
+          <select className="mini-select" value={s.penType} aria-label={tr('Pen type')} onChange={(e) => set({ penType: e.target.value as PenType })}>
+            <option value="fountain">{tr('Fountain')}</option>
+            <option value="ball">{tr('Ballpoint')}</option>
+            <option value="brush">{tr('Brush')}</option>
+            <option value="pencil">{tr('Pencil')}</option>
           </select>
         </div>
       )}
@@ -147,18 +148,18 @@ export function Toolbar(props: {
             </button>
           ))}
           <button className={`chip ${s.shapeFill ? 'on' : ''}`} onClick={() => set({ shapeFill: !s.shapeFill })}>
-            Fill
+            {tr('Fill')}
           </button>
         </div>
       )}
       {tool === 'eraser' && (
         <div className="group">
           <div className="seg small">
-            <button className={s.eraserMode === 'stroke' ? 'on' : ''} onClick={() => set({ eraserMode: 'stroke' })}>Whole stroke</button>
-            <button className={s.eraserMode === 'partial' ? 'on' : ''} onClick={() => set({ eraserMode: 'partial' })}>Partial</button>
+            <button className={s.eraserMode === 'stroke' ? 'on' : ''} onClick={() => set({ eraserMode: 'stroke' })}>{tr('Whole stroke')}</button>
+            <button className={s.eraserMode === 'partial' ? 'on' : ''} onClick={() => set({ eraserMode: 'partial' })}>{tr('Partial')}</button>
           </div>
           <button className={`chip ${s.eraseHighlighterOnly ? 'on' : ''}`} onClick={() => set({ eraseHighlighterOnly: !s.eraseHighlighterOnly })}>
-            Highlighter only
+            {tr('Highlighter only')}
           </button>
         </div>
       )}
@@ -167,7 +168,7 @@ export function Toolbar(props: {
           <select
             className="mini-select"
             value={s.textFont}
-            aria-label="Font"
+            aria-label={tr('Font')}
             onChange={(e) => {
               if (e.target.value === '+add') fontInput?.click()
               else set({ textFont: e.target.value as TextBox['font'] })
@@ -179,7 +180,7 @@ export function Toolbar(props: {
             {fonts.map((f) => (
               <option key={f.id} value={`custom:${f.id}`}>{f.name}</option>
             ))}
-            <option value="+add">Add a font…</option>
+            <option value="+add">{tr('Add a font…')}</option>
           </select>
           <input
             ref={setFontInput}
@@ -201,7 +202,7 @@ export function Toolbar(props: {
           />
         </div>
       )}
-      {tool === 'lasso' && <div className="group hint">Draw around anything to select it</div>}
+      {tool === 'lasso' && <div className="group hint">{tr('Draw around anything to select it')}</div>}
       {tool === 'laser' && <div className="group hint">Point at things; the trail fades away</div>}
       {tool === 'tape' && (
         <div className="group">
@@ -217,13 +218,13 @@ export function Toolbar(props: {
           {colors.map((c) => (
             <button key={c} aria-label={`Color ${c}`} className={`color ${c === s[colorKey] ? 'on' : ''}`} style={{ background: c }} onClick={() => set({ [colorKey]: c })} />
           ))}
-          <label className="color custom" title="Custom color">
-            <input type="color" aria-label="Custom colour" value={s[colorKey]} onChange={(e) => set({ [colorKey]: e.target.value })} />
+          <label className="color custom" title={tr('Custom color')}>
+            <input type="color" aria-label={tr('Custom colour')} value={s[colorKey]} onChange={(e) => set({ [colorKey]: e.target.value })} />
           </label>
         </div>
       )}
       {tool === 'pen' && (
-        <div className="presets" aria-label="Pen presets">
+        <div className="presets" aria-label={tr('Pen presets')}>
           {s.presets.map((pr, i) => (
             <button
               key={i}
@@ -242,8 +243,8 @@ export function Toolbar(props: {
           {s.presets.length < 6 && (
             <button
               className="preset add"
-              title="Save this pen as a preset (right-click a preset to remove it)"
-              aria-label="Save pen preset"
+              title={tr('Save this pen as a preset (right-click a preset to remove it)')}
+              aria-label={tr('Save pen preset')}
               onClick={() => set({ presets: [...s.presets, { color: s.penColor, penType: s.penType, sizeIdx: s.sizeIdx.pen }] })}
             >
               +
@@ -261,7 +262,7 @@ export function Toolbar(props: {
         </div>
       )}
       <div className="new-wrap">
-        <button className="tool" aria-label="Toolbar options" title="Toolbar options" onClick={() => setMenu((v) => !v)}>
+        <button className="tool" aria-label={tr('Toolbar options')} title={tr('Toolbar options')} onClick={() => setMenu((v) => !v)}>
           ⋮
         </button>
         {menu && (
@@ -278,7 +279,7 @@ export function Toolbar(props: {
         )}
       </div>
       {customize && (
-        <Modal title="Choose tools" onClose={() => setCustomize(false)} footer={<button className="btn primary" onClick={() => setCustomize(false)}>Done</button>}>
+        <Modal title={tr('Choose tools')} onClose={() => setCustomize(false)} footer={<button className="btn primary" onClick={() => setCustomize(false)}>{tr('Done')}</button>}>
           <div className="tool-checks">
             {TOOL_NAMES.map((n) => (
               <label key={n}>
@@ -301,8 +302,10 @@ const TOOL_NAMES = ['Pen', 'Highlighter', 'Eraser', 'Lasso', 'Shapes', 'Text', '
 
 function ToolBtn(props: { label: string; on: boolean; hidden?: boolean; onClick: () => void; children: React.ReactNode }) {
   if (props.hidden) return null
+  const key = / \(.*\)$/.exec(props.label)?.[0] ?? ''
+  const label = tr(props.label.slice(0, props.label.length - key.length)) + key
   return (
-    <button className={`tool ${props.on ? 'on' : ''}`} aria-label={props.label} aria-pressed={props.on} title={props.label} onClick={props.onClick}>
+    <button className={`tool ${props.on ? 'on' : ''}`} aria-label={label} aria-pressed={props.on} title={label} onClick={props.onClick}>
       {props.children}
     </button>
   )

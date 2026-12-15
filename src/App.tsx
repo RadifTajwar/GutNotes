@@ -1,4 +1,5 @@
 import { useRoute } from './lib/router'
+import { useT } from './lib/i18n'
 import { initAuth, useAuth } from './lib/auth'
 import { Library } from './views/Library'
 import { Editor } from './views/Editor'
@@ -12,6 +13,7 @@ import { SharedView } from './views/Shared'
 export default function App() {
   const route = useRoute()
   const auth = useAuth()
+  useT()
   useEffect(() => void initAuth(), [])
 
   // Share links open for anyone, signed in or not.

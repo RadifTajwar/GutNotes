@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { getLang, LANGUAGES, setLang, t as tr } from '../lib/i18n'
 import * as store from '../lib/db'
 import { go } from '../lib/router'
 import { PAGE_SIZES, type Folder, type Notebook, type PaperColor, type PaperTemplate } from '../lib/types'
@@ -67,6 +68,7 @@ export function Library({ folderId }: { folderId: string | null }) {
   const [view, setView] = useState<'grid' | 'list'>(() => (localStorage.getItem('gutnotes.view') as 'grid' | 'list') ?? 'grid')
   const [filter, setFilter] = useState<'all' | 'favorites' | 'quick' | 'shared'>('all')
   const [cloudOpen, setCloudOpen] = useState(false)
+  const [langOpen, setLangOpen] = useState(false)
   const [sharedWithMe, setSharedWithMe] = useState<{ token: string; title: string; ownerName: string }[] | null>(null)
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -233,16 +235,15 @@ export function Library({ folderId }: { folderId: string | null }) {
       <header className="lib-header">
         <div className="brand" onClick={() => go.library()}>
           <Logo />
-          <span>GutNotes</span>
+          <span>{tr('GutNotes')}</span>
         </div>
         <label className="search">
           <IconSearch width={18} height={18} />
-          <input placeholder="Search notebooks" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input placeholder={tr('Search notebooks')} value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
-        <button className="btn" onClick={() => void quickNote()} title="Start a QuickNote you can file later">
-          <IconBolt width={18} height={18} /> Quick note
-        </button>
-        <button className="icon-btn" aria-label="Trash" title="Trash" onClick={() => go.trash()}>
+        <button className="btn" onClick={() => void quickNote()} title={tr('Start a QuickNote you can file later')}>
+          <IconBolt width={18} height={18} /> {tr('Quick note')}</button>
+        <button className="icon-btn" aria-label={tr('Trash')} title={tr('Trash')} onClick={() => go.trash()}>
           <IconTrash />
         </button>
         <input ref={fileInput} type="file" hidden onChange={(e) => {
@@ -252,8 +253,7 @@ export function Library({ folderId }: { folderId: string | null }) {
         }} />
         <div className="new-wrap">
           <button className="btn primary" onClick={() => setNewMenu((v) => !v)}>
-            <IconPlus width={18} height={18} /> New
-          </button>
+            <IconPlus width={18} height={18} /> {tr('New')}</button>
           {newMenu && (
             <Menu
               onClose={() => setNewMenu(false)}
@@ -283,6 +283,7 @@ export function Library({ folderId }: { folderId: string | null }) {
                 { label: 'Restore from backup…', onSelect: () => pick('backup') },
                 ...(auth.status === 'signedIn' ? [{ label: 'Cloud backups…', onSelect: () => setCloudOpen(true) }] : []),
                 { label: 'Handwriting recognition…', onSelect: () => setDialog({ kind: 'language' }) },
+                { label: 'Language…', onSelect: () => setLangOpen(true) },
                 { label: themeLabel(), onSelect: nextTheme },
               ]}
             />
@@ -293,7 +294,7 @@ export function Library({ folderId }: { folderId: string | null }) {
 
       <nav className="crumbs">
         <button onClick={() => go.library()} className={!current ? 'current' : ''}>
-          Library
+          {tr('Library')}
         </button>
         {crumbs.map((f) => (
           <span key={f.id}>
@@ -307,38 +308,38 @@ export function Library({ folderId }: { folderId: string | null }) {
       </nav>
 
       <div className="lib-tools">
-        <div className="seg small" role="tablist" aria-label="Show">
-          <button className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>All</button>
-          <button className={filter === 'favorites' ? 'on' : ''} onClick={() => setFilter('favorites')}>Favorites</button>
+        <div className="seg small" role="tablist" aria-label={tr('Show')}>
+          <button className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>{tr('All')}</button>
+          <button className={filter === 'favorites' ? 'on' : ''} onClick={() => setFilter('favorites')}>{tr('Favorites')}</button>
           <button className={filter === 'quick' ? 'on' : ''} onClick={() => setFilter('quick')}>
-            QuickNotes{quickCount ? ` (${quickCount})` : ''}
+            {tr('QuickNotes')}{quickCount ? ` (${quickCount})` : ''}
           </button>
           {auth.status === 'signedIn' && (
-            <button className={filter === 'shared' ? 'on' : ''} onClick={() => setFilter('shared')}>Shared with me</button>
+            <button className={filter === 'shared' ? 'on' : ''} onClick={() => setFilter('shared')}>{tr('Shared with me')}</button>
           )}
         </div>
         <div className="spacer" />
         <label className="sort">
-          <span className="muted">Sort</span>
-          <select className="mini-select" aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
-            <option value="edited">Date edited</option>
-            <option value="created">Date created</option>
-            <option value="name">Name</option>
-            <option value="pages">Page count</option>
+          <span className="muted">{tr('Sort')}</span>
+          <select className="mini-select" aria-label={tr('Sort by')} value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
+            <option value="edited">{tr('Date edited')}</option>
+            <option value="created">{tr('Date created')}</option>
+            <option value="name">{tr('Name')}</option>
+            <option value="pages">{tr('Page count')}</option>
           </select>
         </label>
         <div className="seg small">
-          <button className={view === 'grid' ? 'on' : ''} aria-label="Grid view" onClick={() => setView('grid')}><IconGrid width={16} height={16} /></button>
-          <button className={view === 'list' ? 'on' : ''} aria-label="List view" onClick={() => setView('list')}><IconList width={16} height={16} /></button>
+          <button className={view === 'grid' ? 'on' : ''} aria-label={tr('Grid view')} onClick={() => setView('grid')}><IconGrid width={16} height={16} /></button>
+          <button className={view === 'list' ? 'on' : ''} aria-label={tr('List view')} onClick={() => setView('list')}><IconList width={16} height={16} /></button>
         </div>
         <button className={`btn ${selecting ? 'primary' : ''}`} onClick={() => (selecting ? endSelect() : setSelecting(true))}>
-          {selecting ? 'Done' : 'Select'}
+          {tr(selecting ? 'Done' : 'Select')}
         </button>
       </div>
       {selecting && (
         <div className="select-bar">
           <span>{selected.size} selected</span>
-          <button className="btn" onClick={() => setSelected(new Set(shownNotebooks.map((n) => n.id)))}>Select all</button>
+          <button className="btn" onClick={() => setSelected(new Set(shownNotebooks.map((n) => n.id)))}>{tr('Select all')}</button>
           <div className="spacer" />
           <button
             className="btn"
@@ -349,9 +350,9 @@ export function Library({ folderId }: { folderId: string | null }) {
               for (const n of all) await store.updateNotebook({ ...n, favorite: fav }, false)
             }}
           >
-            Favorite
+            {tr('Favorite')}
           </button>
-          <button className="btn" disabled={!selected.size} onClick={() => setDialog({ kind: 'moveMany', ids: [...selected] })}>Move to…</button>
+          <button className="btn" disabled={!selected.size} onClick={() => setDialog({ kind: 'moveMany', ids: [...selected] })}>{tr('Move to…')}</button>
           <button
             className="btn"
             disabled={!selected.size}
@@ -364,7 +365,7 @@ export function Library({ folderId }: { folderId: string | null }) {
               }
             }}
           >
-            Export
+            {tr('Export')}
           </button>
           <button
             className="btn danger"
@@ -375,17 +376,17 @@ export function Library({ folderId }: { folderId: string | null }) {
               endSelect()
             }}
           >
-            Move to trash
+            {tr('Move to trash')}
           </button>
         </div>
       )}
 
       {empty && (
         <div className="empty">
-          <p>{q ? 'Nothing matches that search.' : filter === 'favorites' ? 'Star a notebook to see it here.' : filter === 'quick' ? 'No QuickNotes. Tap “Quick note” to jot something down.' : 'No notebooks here yet.'}</p>
+          <p>{tr(q ? 'Nothing matches that search.' : filter === 'favorites' ? 'Star a notebook to see it here.' : filter === 'quick' ? 'No QuickNotes. Tap “Quick note” to jot something down.' : 'No notebooks here yet.')}</p>
           {!q && filter === 'all' && (
             <button className="btn primary" onClick={() => setDialog({ kind: 'newNotebook' })}>
-              Create a notebook
+              {tr('Create a notebook')}
             </button>
           )}
         </div>
@@ -394,10 +395,10 @@ export function Library({ folderId }: { folderId: string | null }) {
       {filter === 'shared' && !q && (
         <div className="shared-list">
           {sharedWithMe === null ? (
-            <p className="muted">Loading…</p>
+            <p className="muted">{tr('Loading…')}</p>
           ) : !sharedWithMe.length ? (
             <div className="empty">
-              <p>Notebooks people share with you appear here after you open their link.</p>
+              <p>{tr('Notebooks people share with you appear here after you open their link.')}</p>
             </div>
           ) : (
             sharedWithMe.map((s) => (
@@ -413,7 +414,7 @@ export function Library({ folderId }: { folderId: string | null }) {
                     setSharedWithMe((l) => l?.filter((x) => x.token !== s.token) ?? null)
                   }}
                 >
-                  Remove
+                  {tr('Remove')}
                 </button>
               </div>
             ))
@@ -456,8 +457,8 @@ export function Library({ folderId }: { folderId: string | null }) {
               aria-pressed={selecting ? selected.has(n.id) : undefined}
             >
               {!n.coverImage && view === 'grid' && <span className="cover-label">{n.title}</span>}
-              {n.kind && <span className="cover-kind">{n.kind === 'whiteboard' ? 'Whiteboard' : 'Doc'}</span>}
-              {n.lock && <span className="cover-badge" title="Locked"><IconLock width={14} height={14} /></span>}
+              {n.kind && <span className="cover-kind">{tr(n.kind === 'whiteboard' ? 'Whiteboard' : 'Doc')}</span>}
+              {n.lock && <span className="cover-badge" title={tr('Locked')}><IconLock width={14} height={14} /></span>}
               {selecting && <span className={`check ${selected.has(n.id) ? 'on' : ''}`} aria-hidden>✓</span>}
             </button>
             <div className="card-meta">
@@ -496,8 +497,8 @@ export function Library({ folderId }: { folderId: string | null }) {
       </div>
 
       {q && results && results.length > 0 && (
-        <section className="search-results" aria-label="Matches inside notebooks">
-          <h3>Inside notebooks</h3>
+        <section className="search-results" aria-label={tr('Matches inside notebooks')}>
+          <h3>{tr('Inside notebooks')}</h3>
           {results.map((r) => (
             <div key={r.notebook.id} className="sr-notebook">
               <button className="sr-title" onClick={() => openHit(r.notebook)}>
@@ -577,6 +578,17 @@ export function Library({ folderId }: { folderId: string | null }) {
           }}
         />
       )}
+      {langOpen && (
+        <Modal title="Language" onClose={() => setLangOpen(false)}>
+          <div className="lang-list">
+            {LANGUAGES.map((l) => (
+              <button key={l.id} className={`chip ${getLang() === l.id ? 'on' : ''}`} lang={l.id} onClick={() => (setLang(l.id), setLangOpen(false))}>
+                {l.label}
+              </button>
+            ))}
+          </div>
+        </Modal>
+      )}
       {dialog?.kind === 'newNotebook' && (
         <NewNotebookDialog
           onClose={() => setDialog(null)}
@@ -593,7 +605,7 @@ export function Library({ folderId }: { folderId: string | null }) {
       )}
       {dialog?.kind === 'newFolder' && (
         <TextDialog
-          title="New folder"
+          title={tr('New folder')}
           initial=""
           action="Create"
           onClose={() => setDialog(null)}
@@ -605,7 +617,7 @@ export function Library({ folderId }: { folderId: string | null }) {
       )}
       {dialog?.kind === 'rename' && (
         <TextDialog
-          title="Rename"
+          title={tr('Rename')}
           initial={dialog.target.type === 'folder' ? dialog.target.item.name : dialog.target.item.title}
           action="Save"
           onClose={() => setDialog(null)}
@@ -636,7 +648,7 @@ export function Library({ folderId }: { folderId: string | null }) {
           footer={
             <>
               <button className="btn" onClick={() => setDialog(null)}>
-                Cancel
+                {tr('Cancel')}
               </button>
               <button
                 className="btn danger"
@@ -660,7 +672,7 @@ export function Library({ folderId }: { folderId: string | null }) {
       )}
       {dialog?.kind === 'merge' && (
         <Modal title={`Merge “${dialog.item.title}” into…`} onClose={() => setDialog(null)}>
-          <p style={{ marginBottom: 12 }}>Its pages are added to the end of the notebook you pick, and it is removed.</p>
+          <p style={{ marginBottom: 12 }}>{tr('Its pages are added to the end of the notebook you pick, and it is removed.')}</p>
           <div className="move-list">
             {notebooks
               .filter((n) => n.id !== dialog.item.id)
@@ -684,7 +696,7 @@ export function Library({ folderId }: { folderId: string | null }) {
         <Modal
           title={dialog.title}
           onClose={() => setDialog(null)}
-          footer={<button className="btn primary" onClick={() => setDialog(null)}>OK</button>}
+          footer={<button className="btn primary" onClick={() => setDialog(null)}>{tr('OK')}</button>}
         >
           <p>{dialog.text}</p>
         </Modal>
@@ -720,7 +732,7 @@ function CardMenu(props: {
 }) {
   return (
     <div className="card-menu">
-      <button className="icon-btn" aria-label="More" onClick={() => props.setOpen(!props.open)}>
+      <button className="icon-btn" aria-label={tr('More')} onClick={() => props.setOpen(!props.open)}>
         <IconMore />
       </button>
       {props.open && <Menu items={props.items} onClose={() => props.setOpen(false)} />}
@@ -752,7 +764,7 @@ function TextDialog(props: {
       footer={
         <>
           <button className="btn" onClick={props.onClose}>
-            Cancel
+            {tr('Cancel')}
           </button>
           <button className="btn primary" disabled={!ok} onClick={() => props.onSubmit(v.trim())}>
             {props.action}
@@ -788,21 +800,21 @@ function NewNotebookDialog(props: {
   const submit = () => title.trim() && props.onCreate({ title: title.trim(), cover, template, paperColor, size: dims() })
   return (
     <Modal
-      title="New notebook"
+      title={tr('New notebook')}
       onClose={props.onClose}
       footer={
         <>
           <button className="btn" onClick={props.onClose}>
-            Cancel
+            {tr('Cancel')}
           </button>
           <button className="btn primary" disabled={!title.trim()} onClick={submit}>
-            Create
+            {tr('Create')}
           </button>
         </>
       }
     >
       <label className="field">
-        <span>Title</span>
+        <span>{tr('Title')}</span>
         <input
           className="text-input"
           autoFocus
@@ -813,7 +825,7 @@ function NewNotebookDialog(props: {
         />
       </label>
       <div className="field">
-        <span>Cover</span>
+        <span>{tr('Cover')}</span>
         <div className="swatches">
           {COVERS.map((c) => (
             <button
@@ -827,7 +839,7 @@ function NewNotebookDialog(props: {
         </div>
       </div>
       <div className="field">
-        <span>Paper</span>
+        <span>{tr('Paper')}</span>
         <div className="paper-options">
           {TEMPLATES.map((t) => (
             <button
@@ -842,7 +854,7 @@ function NewNotebookDialog(props: {
         </div>
       </div>
       <div className="field">
-        <span>Paper color</span>
+        <span>{tr('Paper color')}</span>
         <div className="seg">
           {(Object.keys(PAPER_COLORS) as PaperColor[]).map((c) => (
             <button key={c} className={c === paperColor ? 'on' : ''} onClick={() => setPaperColor(c)}>
@@ -852,7 +864,7 @@ function NewNotebookDialog(props: {
         </div>
       </div>
       <div className="field">
-        <span>Page size</span>
+        <span>{tr('Page size')}</span>
         <div className="row">
           <select className="mini-select" value={size} onChange={(e) => setSize(e.target.value)}>
             {PAGE_SIZES.map((s) => (
@@ -860,8 +872,8 @@ function NewNotebookDialog(props: {
             ))}
           </select>
           <div className="seg small">
-            <button className={!landscape ? 'on' : ''} onClick={() => setLandscape(false)}>Portrait</button>
-            <button className={landscape ? 'on' : ''} onClick={() => setLandscape(true)}>Landscape</button>
+            <button className={!landscape ? 'on' : ''} onClick={() => setLandscape(false)}>{tr('Portrait')}</button>
+            <button className={landscape ? 'on' : ''} onClick={() => setLandscape(true)}>{tr('Landscape')}</button>
           </div>
         </div>
       </div>
@@ -905,7 +917,7 @@ function MoveDialog(props: {
   }
   walk(null, 0)
   return (
-    <Modal title="Move to" onClose={props.onClose}>
+    <Modal title={tr('Move to')} onClose={props.onClose}>
       <div className="move-list">
         <button onClick={() => props.onMove(null)}>Library (top level)</button>
         {rows.map(({ f, depth }) => (
@@ -961,12 +973,12 @@ function CoverDialog({ nb, onClose }: { nb: Notebook; onClose: () => void }) {
   const input = useRef<HTMLInputElement>(null)
   return (
     <Modal
-      title="Cover"
+      title={tr('Cover')}
       onClose={onClose}
       footer={
         <>
           <button className="btn" onClick={onClose}>
-            Cancel
+            {tr('Cancel')}
           </button>
           <button
             className="btn primary"
@@ -975,7 +987,7 @@ function CoverDialog({ nb, onClose }: { nb: Notebook; onClose: () => void }) {
               onClose()
             }}
           >
-            Save
+            {tr('Save')}
           </button>
         </>
       }
@@ -984,19 +996,19 @@ function CoverDialog({ nb, onClose }: { nb: Notebook; onClose: () => void }) {
         <div className="cover preview" style={image ? { backgroundImage: `url(${image})` } : { background: cover }} />
         <div>
           <div className="field">
-            <span>Colour</span>
+            <span>{tr('Colour')}</span>
             <div className="swatches">
               {COVERS.map((c) => (
                 <button key={c} aria-label={`Cover ${c}`} className={`swatch ${c === cover && !image ? 'on' : ''}`} style={{ background: c }} onClick={() => (setCover(c), setImage(undefined))} />
               ))}
-              <input type="color" aria-label="Any colour" value={cover} onChange={(e) => (setCover(e.target.value), setImage(undefined))} />
+              <input type="color" aria-label={tr('Any colour')} value={cover} onChange={(e) => (setCover(e.target.value), setImage(undefined))} />
             </div>
           </div>
           <div className="field">
-            <span>Image</span>
+            <span>{tr('Image')}</span>
             <div className="row">
-              <button className="btn" onClick={() => input.current?.click()}>Upload image…</button>
-              {image && <button className="btn" onClick={() => setImage(undefined)}>Remove</button>}
+              <button className="btn" onClick={() => input.current?.click()}>{tr('Upload image…')}</button>
+              {image && <button className="btn" onClick={() => setImage(undefined)}>{tr('Remove')}</button>}
             </div>
             <input
               ref={input}
@@ -1028,7 +1040,7 @@ function FolderStyleDialog({ folder, onClose }: { folder: Folder; onClose: () =>
       footer={
         <>
           <button className="btn" onClick={onClose}>
-            Cancel
+            {tr('Cancel')}
           </button>
           <button
             className="btn primary"
@@ -1037,30 +1049,30 @@ function FolderStyleDialog({ folder, onClose }: { folder: Folder; onClose: () =>
               onClose()
             }}
           >
-            Save
+            {tr('Save')}
           </button>
         </>
       }
     >
       <div className="field">
-        <span>Colour</span>
+        <span>{tr('Colour')}</span>
         <div className="swatches">
           {COVERS.map((c) => (
             <button key={c} aria-label={`Colour ${c}`} className={`swatch ${c === color ? 'on' : ''}`} style={{ background: c }} onClick={() => setColor(c)} />
           ))}
-          <input type="color" aria-label="Any colour" value={color} onChange={(e) => setColor(e.target.value)} />
-          <input className="text-input hex" aria-label="Hex colour" value={color} onChange={(e) => /^#[0-9a-f]{0,6}$/i.test(e.target.value) && setColor(e.target.value)} />
+          <input type="color" aria-label={tr('Any colour')} value={color} onChange={(e) => setColor(e.target.value)} />
+          <input className="text-input hex" aria-label={tr('Hex colour')} value={color} onChange={(e) => /^#[0-9a-f]{0,6}$/i.test(e.target.value) && setColor(e.target.value)} />
         </div>
       </div>
       <div className="field">
-        <span>Icon</span>
+        <span>{tr('Icon')}</span>
         <div className="swatches">
           {FOLDER_ICONS.map((i) => (
             <button key={i || 'none'} className={`emoji-btn ${i === icon ? 'on' : ''}`} onClick={() => setIcon(i)} aria-label={i ? `Icon ${i}` : 'No icon'}>
               {i || '∅'}
             </button>
           ))}
-          <input className="text-input hex" aria-label="Any emoji" placeholder="Emoji" maxLength={4} value={icon} onChange={(e) => setIcon(e.target.value)} />
+          <input className="text-input hex" aria-label={tr('Any emoji')} placeholder={tr('Emoji')} maxLength={4} value={icon} onChange={(e) => setIcon(e.target.value)} />
         </div>
       </div>
     </Modal>

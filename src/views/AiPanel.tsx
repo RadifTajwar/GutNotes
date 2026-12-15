@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { t as tr } from '../lib/i18n'
 import {
   aiInfo, askAi, gatherSources, joinedText, makeMindMap, makeQuiz, markdownToPlain, pageText, readMath, rewrite, spellcheck, summarize,
   TEXT_OPS, type AiInfo, type Img, type MapNode, type TextOp,
@@ -95,10 +96,10 @@ export function AiPanel(p: Props) {
   const tab = p.tab === 'selection' && !p.hasSelection ? 'ask' : p.tab
 
   return (
-    <aside className="comments-panel ai-panel" aria-label="AI assistant" onPointerDown={(e) => e.stopPropagation()}>
+    <aside className="comments-panel ai-panel" aria-label={tr('AI assistant')} onPointerDown={(e) => e.stopPropagation()}>
       <div className="cp-head">
-        <b>AI assistant</b>
-        <button className="btn small" onClick={p.onClose}>Close</button>
+        <b>{tr('AI assistant')}</b>
+        <button className="btn small" onClick={p.onClose}>{tr('Close')}</button>
       </div>
       {info && !info.enabled ? (
         <p className="muted">
@@ -121,7 +122,7 @@ export function AiPanel(p: Props) {
           {busy && <p className="ai-busy">{busy}</p>}
           {error && <p className="error">{error}</p>}
           {note && <p className="ai-note">{note}</p>}
-          <p className="muted ai-foot">AI can make mistakes. Check important answers against your notes.</p>
+          <p className="muted ai-foot">{tr('AI can make mistakes. Check important answers against your notes.')}</p>
         </>
       )}
     </aside>
@@ -210,7 +211,7 @@ function AskTab(p: TabProps) {
     <div className="ai-tab">
       <ScopePicker value={scope} onChange={setScope} selection={p.hasSelection} />
       <div className="ai-turns">
-        {turns.length === 0 && <p className="muted">Ask anything about your notes. Answers point to the pages they come from.</p>}
+        {turns.length === 0 && <p className="muted">{tr('Ask anything about your notes. Answers point to the pages they come from.')}</p>}
         {turns.map((t, i) => (
           <div key={i} className="ai-turn">
             <div className="ai-q">{t.q}</div>
@@ -230,7 +231,7 @@ function AskTab(p: TabProps) {
         <textarea
           className="text-input"
           rows={2}
-          placeholder="Ask about your notes…"
+          placeholder={tr('Ask about your notes…')}
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
@@ -240,7 +241,7 @@ function AskTab(p: TabProps) {
             }
           }}
         />
-        <button className="btn primary" disabled={!q.trim() || !!p.busy}>Ask</button>
+        <button className="btn primary" disabled={!q.trim() || !!p.busy}>{tr('Ask')}</button>
       </form>
     </div>
   )
@@ -346,12 +347,12 @@ function SelectionTab(p: TabProps & { setNote: (s: string | null) => void }) {
 
   return (
     <div className="ai-tab">
-      <p className="muted">Do something with what you selected.</p>
+      <p className="muted">{tr('Do something with what you selected.')}</p>
       <div className="ai-actions">
-        <button className="btn" onClick={() => p.onTab('ask')}>Ask about it…</button>
-        <button className="btn" disabled={!!p.busy} onClick={convertMath}>Math to typed</button>
-        <button className="btn" disabled={!!p.busy} onClick={checkMath}>Check my math</button>
-        <button className="btn" disabled={!!p.busy} onClick={restyle}>Restyle handwriting</button>
+        <button className="btn" onClick={() => p.onTab('ask')}>{tr('Ask about it…')}</button>
+        <button className="btn" disabled={!!p.busy} onClick={convertMath}>{tr('Math to typed')}</button>
+        <button className="btn" disabled={!!p.busy} onClick={checkMath}>{tr('Check my math')}</button>
+        <button className="btn" disabled={!!p.busy} onClick={restyle}>{tr('Restyle handwriting')}</button>
       </div>
       {check && (
         <div className={`ai-check ${check.ok ? 'ok' : 'bad'}`}>
@@ -359,7 +360,7 @@ function SelectionTab(p: TabProps & { setNote: (s: string | null) => void }) {
           {check.note && <p>{check.note}</p>}
         </div>
       )}
-      <b className="ai-sub">Rewrite text</b>
+      <b className="ai-sub">{tr('Rewrite text')}</b>
       <div className="ai-actions">
         {TEXT_OPS.map((o) => (
           <button key={o.id} className="chip" disabled={!!p.busy} onClick={() => doRewrite(o.id)}>
@@ -389,13 +390,13 @@ function SummaryTab(p: TabProps) {
   return (
     <div className="ai-tab">
       <ScopePicker value={scope} onChange={setScope} />
-      <button className="btn primary" disabled={!!p.busy} onClick={go}>Summarize</button>
+      <button className="btn primary" disabled={!!p.busy} onClick={go}>{tr('Summarize')}</button>
       {summary && (
         <>
           <div className="ai-answer">{markdownToPlain(summary)}</div>
           <div className="ai-actions">
-            <button className="btn" onClick={addPage}>Add as a page at the end</button>
-            <button className="btn" onClick={() => void navigator.clipboard?.writeText(summary)}>Copy</button>
+            <button className="btn" onClick={addPage}>{tr('Add as a page at the end')}</button>
+            <button className="btn" onClick={() => void navigator.clipboard?.writeText(summary)}>{tr('Copy')}</button>
           </div>
         </>
       )}
@@ -436,8 +437,8 @@ function SpellButton(p: TabProps) {
     })
   return (
     <>
-      <b className="ai-sub">Handwriting spellcheck</b>
-      <button className="btn" disabled={!!p.busy} onClick={go}>Check spelling on this page</button>
+      <b className="ai-sub">{tr('Handwriting spellcheck')}</b>
+      <button className="btn" disabled={!!p.busy} onClick={go}>{tr('Check spelling on this page')}</button>
       {result && <p className="ai-note">{result}</p>}
     </>
   )
@@ -458,13 +459,13 @@ function QuizTab(p: TabProps & { setNote: (s: string | null) => void }) {
     })
   return (
     <div className="ai-tab">
-      <p className="muted">Turn your notes into flashcards to study with spaced repetition.</p>
+      <p className="muted">{tr('Turn your notes into flashcards to study with spaced repetition.')}</p>
       <ScopePicker value={scope} onChange={setScope} />
       <label className="row">
-        Questions
+        {tr('Questions')}
         <input className="text-input ai-num" type="number" min={1} max={30} value={count} onChange={(e) => setCount(Math.max(1, Math.min(30, Number(e.target.value) || 1)))} />
       </label>
-      <button className="btn primary" disabled={!!p.busy} onClick={go}>Make flashcards</button>
+      <button className="btn primary" disabled={!!p.busy} onClick={go}>{tr('Make flashcards')}</button>
       {!!p.nb.cards?.length && (
         <button className="btn" onClick={p.onStudy}>Study {p.nb.cards.length} cards</button>
       )}
@@ -485,10 +486,10 @@ function MapTab(p: TabProps & { setNote: (s: string | null) => void }) {
     })
   return (
     <div className="ai-tab">
-      <p className="muted">Make a mind map from your notes, or from any topic.</p>
+      <p className="muted">{tr('Make a mind map from your notes, or from any topic.')}</p>
       <ScopePicker value={scope} onChange={setScope} />
-      <input className="text-input" placeholder="Or type a topic (optional)" value={topic} onChange={(e) => setTopic(e.target.value)} />
-      <button className="btn primary" disabled={!!p.busy} onClick={go}>Draw mind map</button>
+      <input className="text-input" placeholder={tr('Or type a topic (optional)')} value={topic} onChange={(e) => setTopic(e.target.value)} />
+      <button className="btn primary" disabled={!!p.busy} onClick={go}>{tr('Draw mind map')}</button>
     </div>
   )
 }

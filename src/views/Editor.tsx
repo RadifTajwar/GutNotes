@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { t as tr } from '../lib/i18n'
 import * as store from '../lib/db'
 import { go } from '../lib/router'
 import { newId } from '../lib/id'
@@ -1913,9 +1914,9 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   if (missing)
     return (
       <div className="empty">
-        <p>This notebook doesn't exist anymore.</p>
+        <p>{tr('This notebook doesn\'t exist anymore.')}</p>
         <button className="btn primary" onClick={() => go.library()}>
-          Back to library
+          {tr('Back to library')}
         </button>
       </div>
     )
@@ -1951,16 +1952,16 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     <div className={`editor ${presenting ? 'presenting' : ''} ${readOnly ? 'read-only' : ''}`} ref={editorRef}>
       {!presenting && <TabStrip current={id} />}
       <header className="ed-header">
-        <button className="icon-btn" aria-label="Back to library" onClick={() => go.library(nb?.folderId ?? null)}>
+        <button className="icon-btn" aria-label={tr('Back to library')} onClick={() => go.library(nb?.folderId ?? null)}>
           <IconBack />
         </button>
-        <button className={`icon-btn ${sidebar ? 'on' : ''}`} aria-label="Show pages" title="Pages and outline" onClick={() => setSidebar((v) => !v)}>
+        <button className={`icon-btn ${sidebar ? 'on' : ''}`} aria-label={tr('Show pages')} title={tr('Pages and outline')} onClick={() => setSidebar((v) => !v)}>
           <IconPages />
         </button>
         {nb && (
           <input
             className="title-input"
-            aria-label="Notebook title"
+            aria-label={tr('Notebook title')}
             defaultValue={nb.title}
             key={nb.id}
             onBlur={(e) => {
@@ -1972,26 +1973,26 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
           />
         )}
         <div className="spacer" />
-        <button className="icon-btn" aria-label="Undo" disabled={!undoStack.current.length} onClick={undo}>
+        <button className="icon-btn" aria-label={tr('Undo')} disabled={!undoStack.current.length} onClick={undo}>
           <IconUndo />
         </button>
-        <button className="icon-btn" aria-label="Redo" disabled={!redoStack.current.length} onClick={redo}>
+        <button className="icon-btn" aria-label={tr('Redo')} disabled={!redoStack.current.length} onClick={redo}>
           <IconRedo />
         </button>
         <div className="divider" />
         <div className="zoom">
-          <button className="icon-btn" aria-label="Zoom out" onClick={() => zoomTo(zoom / 1.2)}>
+          <button className="icon-btn" aria-label={tr('Zoom out')} onClick={() => zoomTo(zoom / 1.2)}>
             <IconMinus />
           </button>
           <span>{Math.round(zoom * 100)}%</span>
-          <button className="icon-btn" aria-label="Zoom in" onClick={() => zoomTo(zoom * 1.2)}>
+          <button className="icon-btn" aria-label={tr('Zoom in')} onClick={() => zoomTo(zoom * 1.2)}>
             <IconPlus />
           </button>
         </div>
         <div className="divider" />
         <button
           className={`icon-btn ${stylusOnly ? 'on' : ''}`}
-          aria-label="Draw with stylus only"
+          aria-label={tr('Draw with stylus only')}
           title={stylusOnly ? 'Stylus only: fingers scroll and zoom' : 'Fingers and stylus both draw'}
           onClick={() => setStylusOnly((v) => !v)}
         >
@@ -2000,48 +2001,48 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         <button
           className={`icon-btn ${audioOpen ? 'on' : ''} ${recStart ? 'recording' : ''}`}
           aria-label={recStart ? 'Recording audio' : 'Audio recordings'}
-          title="Record audio while you write"
+          title={tr('Record audio while you write')}
           onClick={() => setAudioOpen((v) => !v)}
         >
           <IconMic />
         </button>
-        <button className={`icon-btn ${timerOpen ? 'on' : ''}`} aria-label="Time keeper" title="Stopwatch and timer" onClick={() => setTimerOpen((v) => !v)}>
+        <button className={`icon-btn ${timerOpen ? 'on' : ''}`} aria-label={tr('Time keeper')} title={tr('Stopwatch and timer')} onClick={() => setTimerOpen((v) => !v)}>
           <IconTimer />
         </button>
         <button
           className={`icon-btn ${readOnly ? 'on' : ''}`}
-          aria-label="Read-only mode"
+          aria-label={tr('Read-only mode')}
           aria-pressed={readOnly}
           title={readOnly ? 'Read-only: tap to edit again' : 'Read-only: browse without making marks'}
           onClick={() => setReadOnly((v) => !v)}
         >
           <IconEye />
         </button>
-        <button className="icon-btn" aria-label="Present" title="Present full screen with a laser pointer" onClick={() => void togglePresent()}>
+        <button className="icon-btn" aria-label={tr('Present')} title={tr('Present full screen with a laser pointer')} onClick={() => void togglePresent()}>
           <IconPresent />
         </button>
-        <button className="icon-btn" aria-label="Share" title="Share a view link" onClick={() => setShareOpen(true)}>
+        <button className="icon-btn" aria-label={tr('Share')} title={tr('Share a view link')} onClick={() => setShareOpen(true)}>
           <IconShare />
         </button>
         <button
           className={`icon-btn ${commentsOpen ? 'on' : ''}`}
-          aria-label="Comments"
-          title="Comments"
+          aria-label={tr('Comments')}
+          title={tr('Comments')}
           onClick={() => (setCommentsOpen((v) => !v), setPlacingComment(false), setAiOpen(false))}
         >
           <IconComment />
           {openComments > 0 && <span className="badge">{openComments}</span>}
         </button>
-        <button className={`icon-btn ${aiOpen ? 'on' : ''}`} aria-label="AI assistant" title="AI: ask, summarize, quiz, mind map" onClick={() => (aiOpen ? setAiOpen(false) : openAi(selection ? 'selection' : 'ask'))}>
+        <button className={`icon-btn ${aiOpen ? 'on' : ''}`} aria-label={tr('AI assistant')} title={tr('AI: ask, summarize, quiz, mind map')} onClick={() => (aiOpen ? setAiOpen(false) : openAi(selection ? 'selection' : 'ask'))}>
           <IconSparkle />
         </button>
-        <button className={`icon-btn ${findOpen ? 'on' : ''}`} aria-label="Find in notebook" title="Find (Ctrl/Cmd+F)" onClick={() => setFindOpen((v) => !v)}>
+        <button className={`icon-btn ${findOpen ? 'on' : ''}`} aria-label={tr('Find in notebook')} title={tr('Find (Ctrl/Cmd+F)')} onClick={() => setFindOpen((v) => !v)}>
           <IconSearch />
         </button>
         <LivePeers live={live} />
-        <span className="page-count">{nb?.kind === 'whiteboard' ? 'Whiteboard' : pages.length ? `${currentPage + 1} / ${pages.length}` : ''}</span>
+        <span className="page-count">{nb?.kind === 'whiteboard' ? tr('Whiteboard') : pages.length ? `${currentPage + 1} / ${pages.length}` : ''}</span>
         <div className="new-wrap">
-          <button className="icon-btn" aria-label="More" onClick={() => setPagesMenu((v) => !v)}>
+          <button className="icon-btn" aria-label={tr('More')} onClick={() => setPagesMenu((v) => !v)}>
             <IconMore />
           </button>
           {pagesMenu && (
@@ -2131,7 +2132,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         <div className="ed-main">
           {!readOnly && !presenting && settings.toolbarHidden && (
             <button className={`toolbar-tab pos-${settings.toolbarPos}`} onClick={() => set({ toolbarHidden: false })}>
-              Show tools
+              {tr('Show tools')}
             </button>
           )}
           {!readOnly && !presenting && !settings.toolbarHidden && (
@@ -2161,7 +2162,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
             <>
               <div className="present-hint">Laser pointer · arrow keys change page · Esc to exit</div>
               <button className="btn present-exit" onClick={() => (document.fullscreenElement ? void document.exitFullscreen() : undefined, setPresenting(false))}>
-                Exit
+                {tr('Exit')}
               </button>
             </>
           )}
@@ -2419,12 +2420,12 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       )}
       {confirmDelete !== null && (
         <Modal
-          title="Delete this page?"
+          title={tr('Delete this page?')}
           onClose={() => setConfirmDelete(null)}
           footer={
             <>
               <button className="btn" onClick={() => setConfirmDelete(null)}>
-                Cancel
+                {tr('Cancel')}
               </button>
               <button
                 className="btn danger"
@@ -2434,7 +2435,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                   void deletePageAt(i)
                 }}
               >
-                Delete
+                {tr('Delete')}
               </button>
             </>
           }
@@ -2455,7 +2456,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         />
       )}
       {helpOpen && (
-        <Modal title="Keyboard shortcuts" onClose={() => setHelpOpen(false)}>
+        <Modal title={tr('Keyboard shortcuts')} onClose={() => setHelpOpen(false)}>
           <table className="shortcut-table">
             <tbody>
               {SHORTCUTS.map(([k, v]) => (
@@ -2508,15 +2509,15 @@ export function LanguageDialog(props: { value: string; onPick: (l: string) => vo
   const [v, setV] = useState(props.value)
   return (
     <Modal
-      title="Handwriting recognition"
+      title={tr('Handwriting recognition')}
       onClose={props.onClose}
       footer={
         <>
           <button className="btn" onClick={props.onClose}>
-            Cancel
+            {tr('Cancel')}
           </button>
           <button className="btn primary" onClick={() => props.onPick(v)}>
-            Save
+            {tr('Save')}
           </button>
         </>
       }
@@ -2525,7 +2526,7 @@ export function LanguageDialog(props: { value: string; onPick: (l: string) => vo
         GutNotes reads your handwriting on this device so you can search it. English works offline; other languages download once (a few MB) the first time they're used.
       </p>
       <label className="field">
-        <span>Language</span>
+        <span>{tr('Language')}</span>
         <select className="text-input" value={v} onChange={(e) => setV(e.target.value)}>
           {OCR_LANGUAGES.map((l) => (
             <option key={l.id} value={l.id}>
@@ -2562,7 +2563,7 @@ function NotebookPicker(props: { title: string; exclude?: string; onClose: () =>
   return (
     <Modal title={props.title} onClose={props.onClose}>
       <div className="move-list">
-        {list.length === 0 && <p>There are no other notebooks yet.</p>}
+        {list.length === 0 && <p>{tr('There are no other notebooks yet.')}</p>}
         {list.map((n) => (
           <button key={n.id} onClick={() => props.onPick(n)}>
             <span className="dot" style={{ background: n.cover }} /> {n.title}
@@ -2588,10 +2589,10 @@ function PromptDialog(props: { title: string; label: string; initial: string; on
       footer={
         <>
           <button className="btn" onClick={props.onClose}>
-            Cancel
+            {tr('Cancel')}
           </button>
           <button className="btn primary" disabled={!ok} onClick={submit}>
-            OK
+            {tr('OK')}
           </button>
         </>
       }
@@ -2627,15 +2628,15 @@ function PaperDialog(props: {
   }
   return (
     <Modal
-      title="Paper, size and template"
+      title={tr('Paper, size and template')}
       onClose={props.onClose}
       footer={
         <>
           <button className="btn" onClick={() => props.onApply(true, patch(), file ?? undefined)}>
-            Apply to all pages
+            {tr('Apply to all pages')}
           </button>
           <button className="btn primary" onClick={() => props.onApply(false, patch(), file ?? undefined)}>
-            Apply to this page
+            {tr('Apply to this page')}
           </button>
         </>
       }
@@ -2654,7 +2655,7 @@ function PaperDialog(props: {
         </label>
       </div>
       <div className="field" style={{ marginTop: 16 }}>
-        <span>Paper color</span>
+        <span>{tr('Paper color')}</span>
         <div className="seg">
           {(Object.keys(PAPER_COLORS) as PaperColor[]).map((k) => (
             <button key={k} className={k === c ? 'on' : ''} onClick={() => setC(k)}>
@@ -2665,12 +2666,12 @@ function PaperDialog(props: {
       </div>
       {t !== 'blank' && !file && (
         <div className="field">
-          <span>Line spacing and colour</span>
+          <span>{tr('Line spacing and colour')}</span>
           <div className="row">
-            <input type="range" min={14} max={60} step={2} value={spacing} aria-label="Line spacing" onChange={(e) => setSpacing(+e.target.value)} />
+            <input type="range" min={14} max={60} step={2} value={spacing} aria-label={tr('Line spacing')} onChange={(e) => setSpacing(+e.target.value)} />
             <span className="muted">{spacing}px</span>
-            <input type="color" aria-label="Line colour" value={lineColor || PAPER_COLORS[c].line} onChange={(e) => setLineColor(e.target.value)} />
-            {lineColor && <button className="btn" onClick={() => setLineColor('')}>Default</button>}
+            <input type="color" aria-label={tr('Line colour')} value={lineColor || PAPER_COLORS[c].line} onChange={(e) => setLineColor(e.target.value)} />
+            {lineColor && <button className="btn" onClick={() => setLineColor('')}>{tr('Default')}</button>}
           </div>
         </div>
       )}
@@ -2683,8 +2684,8 @@ function PaperDialog(props: {
             ))}
           </select>
           <div className="seg small">
-            <button className={!landscape ? 'on' : ''} onClick={() => setLandscape(false)}>Portrait</button>
-            <button className={landscape ? 'on' : ''} onClick={() => setLandscape(true)}>Landscape</button>
+            <button className={!landscape ? 'on' : ''} onClick={() => setLandscape(false)}>{tr('Portrait')}</button>
+            <button className={landscape ? 'on' : ''} onClick={() => setLandscape(true)}>{tr('Landscape')}</button>
           </div>
         </div>
       </div>
