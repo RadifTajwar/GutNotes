@@ -1,11 +1,14 @@
 import { getStroke } from 'perfect-freehand'
-import type { Point, Stroke } from './types'
+import type { ImageItem, Point, Stroke } from './types'
 
 export const HIGHLIGHT_ALPHA = 0.35
 
-function strokeOptions(s: Pick<Stroke, 'tool' | 'size' | 'pressure'>, last: boolean) {
-  if (s.tool === 'highlighter') {
+function strokeOptions(s: Pick<Stroke, 'tool' | 'size' | 'pressure' | 'pen'>, last: boolean) {
+  if (s.tool === 'highlighter' || s.pen === 'ball') {
     return { size: s.size, thinning: 0, smoothing: 0.5, streamline: 0.4, simulatePressure: false, last }
+  }
+  if (s.pen === 'brush') {
+    return { size: s.size * 1.6, thinning: 0.85, smoothing: 0.6, streamline: 0.5, simulatePressure: !s.pressure, last }
   }
   return {
     size: s.size,
@@ -49,9 +52,47 @@ export function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke, live = fals
     ctx.globalAlpha = darkPaper ? 0.45 : HIGHLIGHT_ALPHA
     ctx.globalCompositeOperation = darkPaper ? 'screen' : 'multiply'
   }
-  ctx.fillStyle = s.color
-  ctx.fill(strokePath(s, live))
+  if (s.shape) {
+    const path = new Path2D()
+    s.points.forEach(([x, y], i) => (i ? path.lineTo(x, y) : path.moveTo(x, y)))
+    if (s.fill) {
+      ctx.fillStyle = s.fill
+      ctx.fill(path)
+    }
+    ctx.strokeStyle = s.color
+    ctx.lineWidth = s.size
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.stroke(path)
+  } else {
+    ctx.fillStyle = s.color
+    ctx.fill(strokePath(s, live))
+  }
   ctx.restore()
+}
+
+// ---------- images ----------
+const images = new Map<string, HTMLImageElement>()
+const imageListeners = new Set<() => void>()
+export function onImageLoad(fn: () => void) {
+  imageListeners.add(fn)
+  return () => {
+    imageListeners.delete(fn)
+  }
+}
+function getImage(src: string) {
+  let img = images.get(src)
+  if (!img) {
+    img = new Image()
+    img.onload = () => imageListeners.forEach((fn) => fn())
+    img.src = src
+    images.set(src, img)
+  }
+  return img.complete && img.naturalWidth ? img : null
+}
+export function drawImageItem(ctx: CanvasRenderingContext2D, it: ImageItem) {
+  const img = getImage(it.src)
+  if (img) ctx.drawImage(img, it.x, it.y, it.w, it.h)
 }
 
 function distToSegment(px: number, py: number, a: Point, b: Point) {
@@ -68,6 +109,16 @@ function distToSegment(px: number, py: number, a: Point, b: Point) {
 /** True if a circle at (x, y) with radius r touches the stroke. */
 export function hitsStroke(s: Stroke, x: number, y: number, r: number) {
   const reach = r + s.size / 2
+  if (s.fill && s.points.length > 2) {
+    // A filled shape is hit anywhere inside it.
+    let inside = false
+    const p = s.points
+    for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+      if (p[i][1] > y !== p[j][1] > y && x < ((p[j][0] - p[i][0]) * (y - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0])
+        inside = !inside
+    }
+    if (inside) return true
+  }
   const pts = s.points
   if (pts.length === 1) return Math.hypot(x - pts[0][0], y - pts[0][1]) <= reach
   for (let i = 1; i < pts.length; i++) {

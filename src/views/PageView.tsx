@@ -1,6 +1,6 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react'
 import { drawPaper } from '../lib/paper'
-import { drawStroke } from '../lib/ink'
+import { drawImageItem, drawStroke, onImageLoad } from '../lib/ink'
 import { PAGE_H, PAGE_W, type Page } from '../lib/types'
 
 export interface PageHandle {
@@ -35,19 +35,23 @@ function useVisible(ref: React.RefObject<HTMLElement | null>) {
   return visible
 }
 
-export const PageView = memo(function PageView(props: {
+export function PageView(props: {
   page: Page
   zoom: number
   index: number
   register: (id: string, h: PageHandle | null) => void
+  /** Overlays drawn on top of the page (text boxes, selection). */
+  children?: ReactNode
 }) {
   const { page, zoom, register } = props
   const elRef = useRef<HTMLDivElement>(null)
   const baseRef = useRef<HTMLCanvasElement>(null)
   const liveRef = useRef<HTMLCanvasElement>(null)
-  const rendered = useRef<{ page: Page | null; zoom: number }>({ page: null, zoom: 0 })
+  const rendered = useRef<{ page: Page | null; zoom: number; imgTick: number }>({ page: null, zoom: 0, imgTick: 0 })
   const visible = useVisible(elRef)
   const dark = page.paperColor === 'dark'
+  const [imgTick, bump] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => onImageLoad(bump), [])
 
   useEffect(() => {
     register(page.id, { el: elRef.current!, live: liveRef.current!, dark })
@@ -57,7 +61,7 @@ export const PageView = memo(function PageView(props: {
   useLayoutEffect(() => {
     if (!visible) return
     const r = rendered.current
-    if (r.page === page && r.zoom === zoom) return
+    if (r.page === page && r.zoom === zoom && r.imgTick === imgTick) return
     const paint = () => {
       const c = baseRef.current
       const live = liveRef.current
@@ -67,8 +71,9 @@ export const PageView = memo(function PageView(props: {
       const ctx = c.getContext('2d')!
       ctx.setTransform(s, 0, 0, s, 0, 0)
       drawPaper(ctx, page.template, page.paperColor)
+      for (const im of page.images ?? []) drawImageItem(ctx, im)
       for (const st of page.strokes) drawStroke(ctx, st, false, dark)
-      rendered.current = { page, zoom }
+      rendered.current = { page, zoom, imgTick }
     }
     // Content changes repaint at once; zoom changes wait until zooming settles.
     if (r.zoom === zoom || r.zoom === 0) {
@@ -77,13 +82,14 @@ export const PageView = memo(function PageView(props: {
     }
     const t = setTimeout(paint, 140)
     return () => clearTimeout(t)
-  }, [page, zoom, visible, dark])
+  }, [page, zoom, visible, dark, imgTick])
 
   const style = { width: PAGE_W * zoom, height: PAGE_H * zoom }
   return (
     <div className="page" data-page-id={page.id} ref={elRef} style={style}>
       <canvas ref={baseRef} style={style} />
       <canvas ref={liveRef} style={style} className="live" />
+      {props.children}
     </div>
   )
-})
+}
