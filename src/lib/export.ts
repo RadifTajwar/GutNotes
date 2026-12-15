@@ -2,7 +2,7 @@ import { BlendMode, PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage 
 import { getFile } from './files'
 import { HIGHLIGHT_ALPHA, strokeSvgPath } from './ink'
 import { drawBackground, loadBackground, renderPage } from './render'
-import { pageH, pageW, type Page, type TextBox } from './types'
+import { pageH, pageW, type Page } from './types'
 
 const PT = 0.75 // page units (1/96 in) to PDF points (1/72 in)
 
@@ -37,7 +37,7 @@ function wrap(font: PDFFont, size: number, text: string, max: number) {
   return lines
 }
 
-async function drawPageContent(doc: PDFDocument, out: PDFPage, page: Page, fonts: Record<TextBox['font'], PDFFont>) {
+async function drawPageContent(doc: PDFDocument, out: PDFPage, page: Page, fonts: Record<string, PDFFont>) {
   // Page units start at the top-left of the visible (crop) box.
   const box = out.getCropBox()
   const X0 = box.x
@@ -77,10 +77,16 @@ async function drawPageContent(doc: PDFDocument, out: PDFPage, page: Page, fonts
       })
     } catch {
       // Characters the built-in PDF fonts can't encode: draw the box as a picture.
-      const c = await renderPage({ ...page, strokes: [], images: [], texts: [t] }, 2, { background: false })
+      const c = await renderPage({ ...page, strokes: [], images: [], stickies: [], texts: [t] }, 2, { background: false })
       const img = await doc.embedPng(await canvasBytes(c, 'image/png'))
       out.drawImage(img, { x: X0, y: box.y, width: box.width, height: box.height })
     }
+  }
+  if (page.stickies?.length) {
+    // Sticky notes are rotated paper; a picture keeps them looking the same.
+    const c = await renderPage({ ...page, strokes: [], images: [], texts: [] }, 2, { background: false })
+    const img = await doc.embedPng(await canvasBytes(c, 'image/png'))
+    out.drawImage(img, { x: X0, y: box.y, width: box.width, height: box.height })
   }
 }
 

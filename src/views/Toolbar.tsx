@@ -1,8 +1,12 @@
 import type { EraserMode, PenType, ShapeKind, TextBox, Tool } from '../lib/types'
 import {
   IconArrow, IconEllipse, IconEraser, IconHand, IconHighlighter, IconImage, IconLasso, IconLine, IconPen, IconRect,
-  IconShapes, IconText, IconTriangle,
+  IconShapes, IconText, IconTriangle, IconTape, IconLaser, IconRuler, IconSticky, IconElements, IconZoomWindow,
 } from '../components/Icons'
+import { TAPE_COLORS } from './Extras'
+import { addFont, listFonts } from '../lib/fonts'
+import { useState } from 'react'
+import { Menu, Modal } from '../components/Modal'
 import { FONTS } from './Overlays'
 
 export const PEN_COLORS = ['#1d1d1f', '#1f4fbf', '#c62f2f', '#1f7a4a', '#7a3fb8', '#ffffff']
@@ -25,6 +29,18 @@ export interface ToolSettings {
   eraserMode: EraserMode
   eraseHighlighterOnly: boolean
   textFont: TextBox['font']
+  tapeColor: string
+  /** Tools hidden from the toolbar. */
+  hiddenTools: string[]
+  toolbarPos: 'top' | 'bottom' | 'left'
+  toolbarHidden: boolean
+  presets: PenPreset[]
+}
+
+export interface PenPreset {
+  color: string
+  sizeIdx: number
+  penType: PenType
 }
 
 export const DEFAULT_SETTINGS: ToolSettings = {
@@ -38,6 +54,11 @@ export const DEFAULT_SETTINGS: ToolSettings = {
   eraserMode: 'stroke',
   eraseHighlighterOnly: false,
   textFont: 'sans',
+  tapeColor: '#f2c14e',
+  hiddenTools: [],
+  toolbarPos: 'top',
+  toolbarHidden: false,
+  presets: [],
 }
 
 const SHAPES: { id: ShapeKind; label: string; icon: (p: object) => React.ReactNode }[] = [
@@ -54,8 +75,20 @@ export function Toolbar(props: {
   s: ToolSettings
   set: (patch: Partial<ToolSettings>) => void
   onInsertImage: (f: File) => void
+  ruler: boolean
+  onRuler: () => void
+  onSticky: () => void
+  elements: boolean
+  onElements: () => void
+  zoomWindow: boolean
+  onZoomWindow: () => void
 }) {
   const { tool, s, set } = props
+  const [fonts, setFonts] = useState(listFonts)
+  const [fontInput, setFontInput] = useState<HTMLInputElement | null>(null)
+  const [menu, setMenu] = useState(false)
+  const [customize, setCustomize] = useState(false)
+  const hide = (label: string) => s.hiddenTools.includes(label.replace(/ \(.*\)$/, ''))
   const colorKey = tool === 'highlighter' ? 'hlColor' : tool === 'text' ? 'textColor' : 'penColor'
   const colors = tool === 'highlighter' ? HIGHLIGHT_COLORS : PEN_COLORS
   const showColors = tool === 'pen' || tool === 'highlighter' || tool === 'shape' || tool === 'text'
@@ -64,15 +97,15 @@ export function Toolbar(props: {
   const activeSize = sizeKey in s.sizeIdx ? s.sizeIdx[sizeKey as keyof ToolSettings['sizeIdx']] : -1
 
   return (
-    <div className="toolbar" onPointerDown={(e) => e.stopPropagation()}>
+    <div className={`toolbar pos-${s.toolbarPos}`} role="toolbar" aria-label="Tools" onPointerDown={(e) => e.stopPropagation()}>
       <div className="tools">
-        <ToolBtn label="Pen (P)" on={tool === 'pen'} onClick={() => props.setTool('pen')}><IconPen /></ToolBtn>
-        <ToolBtn label="Highlighter (H)" on={tool === 'highlighter'} onClick={() => props.setTool('highlighter')}><IconHighlighter /></ToolBtn>
-        <ToolBtn label="Eraser (E)" on={tool === 'eraser'} onClick={() => props.setTool('eraser')}><IconEraser /></ToolBtn>
-        <ToolBtn label="Lasso (L)" on={tool === 'lasso'} onClick={() => props.setTool('lasso')}><IconLasso /></ToolBtn>
-        <ToolBtn label="Shapes (S)" on={tool === 'shape'} onClick={() => props.setTool('shape')}><IconShapes /></ToolBtn>
-        <ToolBtn label="Text (T)" on={tool === 'text'} onClick={() => props.setTool('text')}><IconText /></ToolBtn>
-        <label className="tool" title="Insert image" aria-label="Insert image">
+        <ToolBtn hidden={hide("Pen (P)")} label="Pen (P)" on={tool === 'pen'} onClick={() => props.setTool('pen')}><IconPen /></ToolBtn>
+        <ToolBtn hidden={hide("Highlighter (H)")} label="Highlighter (H)" on={tool === 'highlighter'} onClick={() => props.setTool('highlighter')}><IconHighlighter /></ToolBtn>
+        <ToolBtn hidden={hide("Eraser (E)")} label="Eraser (E)" on={tool === 'eraser'} onClick={() => props.setTool('eraser')}><IconEraser /></ToolBtn>
+        <ToolBtn hidden={hide("Lasso (L)")} label="Lasso (L)" on={tool === 'lasso'} onClick={() => props.setTool('lasso')}><IconLasso /></ToolBtn>
+        <ToolBtn hidden={hide("Shapes (S)")} label="Shapes (S)" on={tool === 'shape'} onClick={() => props.setTool('shape')}><IconShapes /></ToolBtn>
+        <ToolBtn hidden={hide("Text (T)")} label="Text (T)" on={tool === 'text'} onClick={() => props.setTool('text')}><IconText /></ToolBtn>
+        <label className="tool" title="Insert image" aria-label="Insert image" hidden={hide('Insert image')}>
           <IconImage />
           <input
             type="file"
@@ -85,7 +118,15 @@ export function Toolbar(props: {
             }}
           />
         </label>
-        <ToolBtn label="Hand (hold Space)" on={tool === 'hand'} onClick={() => props.setTool('hand')}><IconHand /></ToolBtn>
+        <ToolBtn hidden={hide("Tape (study aid)")} label="Tape (study aid)" on={tool === 'tape'} onClick={() => props.setTool('tape')}><IconTape /></ToolBtn>
+        <ToolBtn hidden={hide("Laser pointer (K)")} label="Laser pointer (K)" on={tool === 'laser'} onClick={() => props.setTool('laser')}><IconLaser /></ToolBtn>
+        <ToolBtn hidden={hide("Hand (hold Space)")} label="Hand (hold Space)" on={tool === 'hand'} onClick={() => props.setTool('hand')}><IconHand /></ToolBtn>
+      </div>
+      <div className="tools extra">
+        <ToolBtn hidden={hide("Ruler")} label="Ruler" on={props.ruler} onClick={props.onRuler}><IconRuler /></ToolBtn>
+        <ToolBtn hidden={hide("Add sticky note")} label="Add sticky note" on={false} onClick={props.onSticky}><IconSticky /></ToolBtn>
+        <ToolBtn hidden={hide("Elements and stickers")} label="Elements and stickers" on={props.elements} onClick={props.onElements}><IconElements /></ToolBtn>
+        <ToolBtn hidden={hide("Zoom window")} label="Zoom window" on={props.zoomWindow} onClick={props.onZoomWindow}><IconZoomWindow /></ToolBtn>
       </div>
 
       {tool === 'pen' && (
@@ -94,6 +135,7 @@ export function Toolbar(props: {
             <option value="fountain">Fountain</option>
             <option value="ball">Ballpoint</option>
             <option value="brush">Brush</option>
+            <option value="pencil">Pencil</option>
           </select>
         </div>
       )}
@@ -122,14 +164,53 @@ export function Toolbar(props: {
       )}
       {tool === 'text' && (
         <div className="group">
-          <select className="mini-select" value={s.textFont} aria-label="Font" onChange={(e) => set({ textFont: e.target.value as TextBox['font'] })}>
+          <select
+            className="mini-select"
+            value={s.textFont}
+            aria-label="Font"
+            onChange={(e) => {
+              if (e.target.value === '+add') fontInput?.click()
+              else set({ textFont: e.target.value as TextBox['font'] })
+            }}
+          >
             {Object.entries(FONTS).map(([k, f]) => (
               <option key={k} value={k}>{f.label}</option>
             ))}
+            {fonts.map((f) => (
+              <option key={f.id} value={`custom:${f.id}`}>{f.name}</option>
+            ))}
+            <option value="+add">Add a font…</option>
           </select>
+          <input
+            ref={setFontInput}
+            type="file"
+            hidden
+            accept=".ttf,.otf,.woff,.woff2,font/*"
+            onChange={async (e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (!file) return
+              try {
+                const f = await addFont(file)
+                setFonts(listFonts())
+                set({ textFont: `custom:${f.id}` })
+              } catch {
+                alert("That file couldn't be read as a font.")
+              }
+            }}
+          />
         </div>
       )}
       {tool === 'lasso' && <div className="group hint">Draw around anything to select it</div>}
+      {tool === 'laser' && <div className="group hint">Point at things; the trail fades away</div>}
+      {tool === 'tape' && (
+        <div className="group">
+          {TAPE_COLORS.map((c) => (
+            <button key={c} aria-label={`Tape ${c}`} className={`color ${c === s.tapeColor ? 'on' : ''}`} style={{ background: c }} onClick={() => set({ tapeColor: c })} />
+          ))}
+          <span className="hint">Drag to cover; tap tape to reveal</span>
+        </div>
+      )}
 
       {showColors && (
         <div className="colors">
@@ -137,8 +218,37 @@ export function Toolbar(props: {
             <button key={c} aria-label={`Color ${c}`} className={`color ${c === s[colorKey] ? 'on' : ''}`} style={{ background: c }} onClick={() => set({ [colorKey]: c })} />
           ))}
           <label className="color custom" title="Custom color">
-            <input type="color" value={s[colorKey]} onChange={(e) => set({ [colorKey]: e.target.value })} />
+            <input type="color" aria-label="Custom colour" value={s[colorKey]} onChange={(e) => set({ [colorKey]: e.target.value })} />
           </label>
+        </div>
+      )}
+      {tool === 'pen' && (
+        <div className="presets" aria-label="Pen presets">
+          {s.presets.map((pr, i) => (
+            <button
+              key={i}
+              className="preset"
+              title={`Preset: ${pr.penType} ${pr.color}`}
+              aria-label={`Pen preset ${i + 1}`}
+              onClick={() => set({ penColor: pr.color, penType: pr.penType, sizeIdx: { ...s.sizeIdx, pen: pr.sizeIdx } })}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                set({ presets: s.presets.filter((_, j) => j !== i) })
+              }}
+            >
+              <span style={{ background: pr.color, width: 6 + pr.sizeIdx * 4, height: 6 + pr.sizeIdx * 4 }} />
+            </button>
+          ))}
+          {s.presets.length < 6 && (
+            <button
+              className="preset add"
+              title="Save this pen as a preset (right-click a preset to remove it)"
+              aria-label="Save pen preset"
+              onClick={() => set({ presets: [...s.presets, { color: s.penColor, penType: s.penType, sizeIdx: s.sizeIdx.pen }] })}
+            >
+              +
+            </button>
+          )}
         </div>
       )}
       {sizes.length > 0 && (
@@ -150,13 +260,49 @@ export function Toolbar(props: {
           ))}
         </div>
       )}
+      <div className="new-wrap">
+        <button className="tool" aria-label="Toolbar options" title="Toolbar options" onClick={() => setMenu((v) => !v)}>
+          ⋮
+        </button>
+        {menu && (
+          <Menu
+            onClose={() => setMenu(false)}
+            items={[
+              { label: 'Toolbar at the top', onSelect: () => set({ toolbarPos: 'top' }) },
+              { label: 'Toolbar at the bottom', onSelect: () => set({ toolbarPos: 'bottom' }) },
+              { label: 'Toolbar on the left', onSelect: () => set({ toolbarPos: 'left' }) },
+              { label: 'Hide toolbar (\\)', onSelect: () => set({ toolbarHidden: true }) },
+              { label: 'Choose tools…', onSelect: () => setCustomize(true) },
+            ]}
+          />
+        )}
+      </div>
+      {customize && (
+        <Modal title="Choose tools" onClose={() => setCustomize(false)} footer={<button className="btn primary" onClick={() => setCustomize(false)}>Done</button>}>
+          <div className="tool-checks">
+            {TOOL_NAMES.map((n) => (
+              <label key={n}>
+                <input
+                  type="checkbox"
+                  checked={!s.hiddenTools.includes(n)}
+                  onChange={(e) => set({ hiddenTools: e.target.checked ? s.hiddenTools.filter((x) => x !== n) : [...s.hiddenTools, n] })}
+                />
+                {n}
+              </label>
+            ))}
+          </div>
+        </Modal>
+      )}
     </div>
   )
 }
 
-function ToolBtn(props: { label: string; on: boolean; onClick: () => void; children: React.ReactNode }) {
+const TOOL_NAMES = ['Pen', 'Highlighter', 'Eraser', 'Lasso', 'Shapes', 'Text', 'Insert image', 'Tape', 'Laser pointer', 'Hand', 'Ruler', 'Add sticky note', 'Elements and stickers', 'Zoom window']
+
+function ToolBtn(props: { label: string; on: boolean; hidden?: boolean; onClick: () => void; children: React.ReactNode }) {
+  if (props.hidden) return null
   return (
-    <button className={`tool ${props.on ? 'on' : ''}`} aria-label={props.label} title={props.label} onClick={props.onClick}>
+    <button className={`tool ${props.on ? 'on' : ''}`} aria-label={props.label} aria-pressed={props.on} title={props.label} onClick={props.onClick}>
       {props.children}
     </button>
   )

@@ -2,6 +2,7 @@ import * as pdfjs from 'pdfjs-dist'
 import * as store from './db'
 import { openPdf, PT_TO_UNITS } from './pdf'
 import { textBox } from './geometry'
+import { isUnlocked } from './lock'
 import type { Notebook, Page, TextLine } from './types'
 
 export type HitSource = 'text' | 'pdf' | 'ink' | 'title'
@@ -49,6 +50,10 @@ export async function pageLines(page: Page): Promise<(TextLine & { source: HitSo
     const rows = t.text.split('\n')
     const lh = b.h / Math.max(1, rows.length)
     rows.forEach((r, i) => r.trim() && lines.push({ source: 'text', t: r, x: b.x, y: b.y + i * lh, w: b.w, h: lh }))
+  }
+  for (const n of page.stickies ?? []) {
+    const rows = n.text.split('\n')
+    rows.forEach((r, i) => r.trim() && lines.push({ source: 'text', t: r, x: n.x + 12, y: n.y + 14 + i * 21, w: n.w - 24, h: 21 }))
   }
   if (page.pdf) for (const l of await pdfPageText(page.pdf.fileId, page.pdf.index)) lines.push({ ...l, source: 'pdf' })
   for (const l of page.ocr?.lines ?? []) lines.push({ ...l, source: 'ink' })
@@ -99,6 +104,7 @@ export async function searchAll(query: string, signal?: { cancelled: boolean }):
   const notebooks = (await store.listNotebooks()).filter((n) => !n.trashedAt).sort((a, b) => b.updatedAt - a.updatedAt)
   for (const nb of notebooks) {
     if (signal?.cancelled) break
+    if (nb.lock && !isUnlocked(nb.id)) continue // locked notebooks stay out of search
     const pages = await store.getPages(nb)
     const hits: NotebookResult['hits'] = []
     for (let i = 0; i < pages.length; i++) for (const h of await searchPage(pages[i], query)) hits.push({ ...h, pageIndex: i })

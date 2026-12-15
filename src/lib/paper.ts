@@ -1,4 +1,4 @@
-import { PAGE_H, PAGE_W, type PaperColor, type PaperTemplate } from './types'
+import { PAGE_H, PAGE_W, type PaperColor, type PaperOptions, type PaperTemplate } from './types'
 
 export const PAPER_COLORS: Record<PaperColor, { bg: string; line: string; label: string }> = {
   white: { bg: '#ffffff', line: '#c9d3df', label: 'White' },
@@ -14,7 +14,6 @@ export const TEMPLATES: { id: PaperTemplate; label: string }[] = [
   { id: 'cornell', label: 'Cornell' },
 ]
 
-const LINE_GAP = 32
 const TOP = 96
 
 /** Draws the paper background in page units; ctx must already be scaled. */
@@ -24,8 +23,10 @@ export function drawPaper(
   color: PaperColor,
   W: number = PAGE_W,
   H: number = PAGE_H,
+  opts: PaperOptions = {},
 ) {
-  const c = PAPER_COLORS[color]
+  const c = { ...PAPER_COLORS[color], ...(opts.lineColor ? { line: opts.lineColor } : {}) }
+  const LINE_GAP = opts.spacing ?? 32
   ctx.fillStyle = c.bg
   ctx.fillRect(0, 0, W, H)
   ctx.strokeStyle = c.line
@@ -48,7 +49,7 @@ export function drawPaper(
       break
     }
     case 'grid': {
-      const g = 24
+      const g = opts.spacing ?? 24
       ctx.beginPath()
       for (let x = g; x < W; x += g) {
         ctx.moveTo(x, 0)
@@ -64,7 +65,7 @@ export function drawPaper(
       break
     }
     case 'dotted': {
-      const g = 24
+      const g = opts.spacing ?? 24
       for (let x = g; x < W; x += g) {
         for (let y = g; y < H; y += g) {
           ctx.beginPath()

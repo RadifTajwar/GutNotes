@@ -1,13 +1,35 @@
 import { useEffect, useRef } from 'react'
 import type { Box } from '../lib/geometry'
 import type { TextBox } from '../lib/types'
-import { FONT_CSS } from '../lib/render'
+import { FONT_CSS, fontCss } from '../lib/render'
 
-export const FONTS: Record<TextBox['font'], { label: string; css: string }> = {
+export const FONTS: Record<string, { label: string; css: string }> = {
   sans: { label: 'Sans', css: FONT_CSS.sans },
   serif: { label: 'Serif', css: FONT_CSS.serif },
   mono: { label: 'Mono', css: FONT_CSS.mono },
   hand: { label: 'Hand', css: FONT_CSS.hand },
+}
+
+const URL_RE = /(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+\.[^\s<>"']+)/g
+
+/** Turns web addresses in text into links that open in a new tab. */
+function linkify(text: string): React.ReactNode[] {
+  return text.split(URL_RE).map((part, i) =>
+    i % 2 === 1 ? (
+      <a
+        key={i}
+        href={part.startsWith('http') ? part : `https://${part}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-link"
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        {part}
+      </a>
+    ) : (
+      part
+    ),
+  )
 }
 
 export function TextLayer(props: {
@@ -29,7 +51,7 @@ export function TextLayer(props: {
           width: t.w * props.zoom,
           fontSize: t.size * props.zoom,
           color: t.color,
-          fontFamily: FONTS[t.font].css,
+          fontFamily: fontCss(t.font),
           pointerEvents: props.interactive ? 'auto' : 'none',
           visibility: props.hiddenIds?.has(t.id) ? 'hidden' : undefined,
         }
@@ -56,7 +78,7 @@ export function TextLayer(props: {
               props.onStartEdit(t.id)
             }}
           >
-            {t.text || '​'}
+            {t.text ? linkify(t.text) : '​'}
           </div>
         )
       })}
@@ -107,6 +129,9 @@ export function SelectionFrame(props: {
   onLink: () => void
   /** Shown when the selection has handwriting that can become typed text. */
   onToText?: () => void
+  onLock?: () => void
+  onElement?: () => void
+  onCard?: () => void
 }) {
   const { box, zoom } = props
   const pad = 6
@@ -133,6 +158,9 @@ export function SelectionFrame(props: {
         <button onClick={() => props.onAction('back')}>To back</button>
         <button onClick={props.onLink}>Link</button>
         {props.onToText && <button onClick={props.onToText}>To text</button>}
+        {props.onElement && <button onClick={props.onElement} title="Save as a reusable element">Element</button>}
+        {props.onCard && <button onClick={props.onCard} title="Make a flashcard from this">Flashcard</button>}
+        {props.onLock && <button onClick={props.onLock} title="Lock so it can't be moved or erased">Lock</button>}
         <button className="danger" onClick={() => props.onAction('delete')}>
           Delete
         </button>

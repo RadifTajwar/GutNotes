@@ -5,8 +5,12 @@ import { PAGE_SIZES, type Folder, type Notebook, type PaperColor, type PaperTemp
 import { PAPER_COLORS, TEMPLATES } from '../lib/paper'
 import { Menu, Modal } from '../components/Modal'
 import { PaperPreview } from '../components/PaperPreview'
-import { IconFolder, IconMore, IconPlus, IconSearch, IconTrash, Logo } from '../components/Icons'
+import { IconBolt, IconFolder, IconGrid, IconList, IconLock, IconMore, IconPlus, IconSearch, IconStar, IconTrash, Logo } from '../components/Icons'
+import { checkLock, makeLock, markUnlocked } from '../lib/lock'
+import { PasswordDialog } from '../components/PasswordDialog'
 import { download } from '../lib/export'
+import { createPlanner } from '../lib/planner'
+import { nextTheme, themeLabel } from '../lib/theme'
 import { searchAll, type NotebookResult } from '../lib/search'
 import { getOcrLang, setOcrLang } from '../lib/ocr'
 import { FIND_KEY, LanguageDialog } from './Editor'
@@ -23,6 +27,11 @@ type Dialog =
   | { kind: 'merge'; item: Notebook }
   | { kind: 'message'; title: string; text: string }
   | { kind: 'language' }
+  | { kind: 'moveMany'; ids: string[] }
+  | { kind: 'cover'; item: Notebook }
+  | { kind: 'folderStyle'; item: Folder }
+  | { kind: 'lock'; item: Notebook }
+  | { kind: 'unlock'; item: Notebook }
   | null
 
 function useLibraryData() {
@@ -49,6 +58,40 @@ export function Library({ folderId }: { folderId: string | null }) {
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const [newMenu, setNewMenu] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
+  const [sort, setSort] = useState<SortKey>(() => (localStorage.getItem('gutnotes.sort') as SortKey) ?? 'edited')
+  const [view, setView] = useState<'grid' | 'list'>(() => (localStorage.getItem('gutnotes.view') as 'grid' | 'list') ?? 'grid')
+  const [filter, setFilter] = useState<'all' | 'favorites' | 'quick'>('all')
+  const [selecting, setSelecting] = useState(false)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  useEffect(() => localStorage.setItem('gutnotes.sort', sort), [sort])
+  useEffect(() => localStorage.setItem('gutnotes.view', view), [view])
+  const toggleSel = (id: string) =>
+    setSelected((s) => {
+      const n = new Set(s)
+      if (n.has(id)) n.delete(id)
+      else n.add(id)
+      return n
+    })
+  const endSelect = () => {
+    setSelecting(false)
+    setSelected(new Set())
+  }
+  const quickNote = async () => {
+    const d = new Date()
+    const nb = await store.createNotebook({
+      title: `Quick note ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`,
+      cover: '#d9a441',
+      template: 'lined',
+      paperColor: 'white',
+      folderId: null,
+    })
+    await store.updateNotebook({ ...nb, quick: true })
+    go.notebook(nb.id)
+  }
+  const openNotebook = (n: Notebook) => {
+    if (selecting) toggleSel(n.id)
+    else go.notebook(n.id)
+  }
   const fileInput = useRef<HTMLInputElement>(null)
   const pickKind = useRef<'pdf' | 'images' | 'backup'>('pdf')
 
@@ -98,13 +141,21 @@ export function Library({ folderId }: { folderId: string | null }) {
   for (let f = current; f; f = f.parentId ? folderById.get(f.parentId) ?? null : null) crumbs.unshift(f)
 
   const q = query.trim().toLowerCase()
-  const shownFolders = q
-    ? folders.filter((f) => f.name.toLowerCase().includes(q))
-    : folders.filter((f) => f.parentId === folderId)
+  const shownFolders = (filter !== 'all'
+    ? []
+    : q
+      ? folders.filter((f) => f.name.toLowerCase().includes(q))
+      : folders.filter((f) => f.parentId === folderId)
+  ).sort((a, b) => (sort === 'name' ? a.name.localeCompare(b.name) : sort === 'created' ? b.createdAt - a.createdAt : 0))
   const shownNotebooks = (q
     ? notebooks.filter((n) => n.title.toLowerCase().includes(q))
-    : notebooks.filter((n) => n.folderId === folderId)
-  ).sort((a, b) => b.updatedAt - a.updatedAt)
+    : filter === 'favorites'
+      ? notebooks.filter((n) => n.favorite)
+      : filter === 'quick'
+        ? notebooks.filter((n) => n.quick)
+        : notebooks.filter((n) => n.folderId === folderId && !n.quick)
+  ).sort(SORTERS[sort])
+  const quickCount = notebooks.filter((n) => n.quick).length
 
   // Content search: typed text, PDF text and recognised handwriting in every notebook.
   const [results, setResults] = useState<NotebookResult[] | null>(null)
@@ -141,6 +192,9 @@ export function Library({ folderId }: { folderId: string | null }) {
           <IconSearch width={18} height={18} />
           <input placeholder="Search notebooks" value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
+        <button className="btn" onClick={() => void quickNote()} title="Start a QuickNote you can file later">
+          <IconBolt width={18} height={18} /> Quick note
+        </button>
         <button className="icon-btn" aria-label="Trash" title="Trash" onClick={() => go.trash()}>
           <IconTrash />
         </button>
@@ -159,11 +213,24 @@ export function Library({ folderId }: { folderId: string | null }) {
               items={[
                 { label: 'Notebook', onSelect: () => setDialog({ kind: 'newNotebook' }) },
                 { label: 'Folder', onSelect: () => setDialog({ kind: 'newFolder' }) },
+                {
+                  label: `Planner for ${new Date().getFullYear() + (new Date().getMonth() >= 10 ? 1 : 0)}`,
+                  onSelect: async () => {
+                    setBusy('Building planner…')
+                    try {
+                      const nb = await createPlanner(new Date().getFullYear() + (new Date().getMonth() >= 10 ? 1 : 0), folderId)
+                      go.notebook(nb.id)
+                    } finally {
+                      setBusy(null)
+                    }
+                  },
+                },
                 { label: 'Import PDF…', onSelect: () => pick('pdf') },
                 { label: 'Import images…', onSelect: () => pick('images') },
                 { label: 'Back up everything', onSelect: backup },
                 { label: 'Restore from backup…', onSelect: () => pick('backup') },
                 { label: 'Handwriting recognition…', onSelect: () => setDialog({ kind: 'language' }) },
+                { label: themeLabel(), onSelect: nextTheme },
               ]}
             />
           )}
@@ -185,10 +252,81 @@ export function Library({ folderId }: { folderId: string | null }) {
         {q && <span className="sep">· results for “{query.trim()}”</span>}
       </nav>
 
+      <div className="lib-tools">
+        <div className="seg small" role="tablist" aria-label="Show">
+          <button className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>All</button>
+          <button className={filter === 'favorites' ? 'on' : ''} onClick={() => setFilter('favorites')}>Favorites</button>
+          <button className={filter === 'quick' ? 'on' : ''} onClick={() => setFilter('quick')}>
+            QuickNotes{quickCount ? ` (${quickCount})` : ''}
+          </button>
+        </div>
+        <div className="spacer" />
+        <label className="sort">
+          <span className="muted">Sort</span>
+          <select className="mini-select" aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
+            <option value="edited">Date edited</option>
+            <option value="created">Date created</option>
+            <option value="name">Name</option>
+            <option value="pages">Page count</option>
+          </select>
+        </label>
+        <div className="seg small">
+          <button className={view === 'grid' ? 'on' : ''} aria-label="Grid view" onClick={() => setView('grid')}><IconGrid width={16} height={16} /></button>
+          <button className={view === 'list' ? 'on' : ''} aria-label="List view" onClick={() => setView('list')}><IconList width={16} height={16} /></button>
+        </div>
+        <button className={`btn ${selecting ? 'primary' : ''}`} onClick={() => (selecting ? endSelect() : setSelecting(true))}>
+          {selecting ? 'Done' : 'Select'}
+        </button>
+      </div>
+      {selecting && (
+        <div className="select-bar">
+          <span>{selected.size} selected</span>
+          <button className="btn" onClick={() => setSelected(new Set(shownNotebooks.map((n) => n.id)))}>Select all</button>
+          <div className="spacer" />
+          <button
+            className="btn"
+            disabled={!selected.size}
+            onClick={async () => {
+              const all = notebooks.filter((n) => selected.has(n.id))
+              const fav = !all.every((n) => n.favorite)
+              for (const n of all) await store.updateNotebook({ ...n, favorite: fav }, false)
+            }}
+          >
+            Favorite
+          </button>
+          <button className="btn" disabled={!selected.size} onClick={() => setDialog({ kind: 'moveMany', ids: [...selected] })}>Move to…</button>
+          <button
+            className="btn"
+            disabled={!selected.size}
+            onClick={async () => {
+              setBusy('Exporting…')
+              try {
+                download(await exportBackup(selected), `GutNotes ${selected.size} notebooks.gutnotes`)
+              } finally {
+                setBusy(null)
+              }
+            }}
+          >
+            Export
+          </button>
+          <button
+            className="btn danger"
+            disabled={!selected.size}
+            onClick={async () => {
+              const now = Date.now()
+              for (const n of notebooks) if (selected.has(n.id)) await store.updateNotebook({ ...n, trashedAt: now }, false)
+              endSelect()
+            }}
+          >
+            Move to trash
+          </button>
+        </div>
+      )}
+
       {empty && (
         <div className="empty">
-          <p>{q ? 'Nothing matches that search.' : 'No notebooks here yet.'}</p>
-          {!q && (
+          <p>{q ? 'Nothing matches that search.' : filter === 'favorites' ? 'Star a notebook to see it here.' : filter === 'quick' ? 'No QuickNotes. Tap “Quick note” to jot something down.' : 'No notebooks here yet.'}</p>
+          {!q && filter === 'all' && (
             <button className="btn primary" onClick={() => setDialog({ kind: 'newNotebook' })}>
               Create a notebook
             </button>
@@ -196,11 +334,16 @@ export function Library({ folderId }: { folderId: string | null }) {
         </div>
       )}
 
-      <div className="grid">
+      <div className={view === 'list' ? 'list' : 'grid'}>
         {shownFolders.map((f) => (
           <div key={f.id} className="card">
-            <button className="folder-tile" onClick={() => go.library(f.id)}>
-              <IconFolder width={64} height={64} strokeWidth={1.2} />
+            <button
+              className="folder-tile"
+              style={f.color ? { background: `color-mix(in srgb, ${f.color} 18%, white)`, color: f.color } : undefined}
+              onClick={() => !selecting && go.library(f.id)}
+            >
+              <IconFolder width={view === 'list' ? 26 : 64} height={view === 'list' ? 26 : 64} strokeWidth={1.2} />
+              {f.icon && <span className="folder-emoji">{f.icon}</span>}
             </button>
             <div className="card-meta">
               <span className="card-title">{f.name}</span>
@@ -210,6 +353,7 @@ export function Library({ folderId }: { folderId: string | null }) {
                 items={[
                   { label: 'Rename', onSelect: () => setDialog({ kind: 'rename', target: { type: 'folder', item: f } }) },
                   { label: 'Move to…', onSelect: () => setDialog({ kind: 'move', item: f, type: 'folder' }) },
+                  { label: 'Colour and icon…', onSelect: () => setDialog({ kind: 'folderStyle', item: f }) },
                   { label: 'Delete', danger: true, onSelect: () => setDialog({ kind: 'delete', item: f, type: 'folder' }) },
                 ]}
               />
@@ -217,9 +361,16 @@ export function Library({ folderId }: { folderId: string | null }) {
           </div>
         ))}
         {shownNotebooks.map((n) => (
-          <div key={n.id} className="card">
-            <button className="cover" style={{ background: n.cover }} onClick={() => go.notebook(n.id)}>
-              <span className="cover-label">{n.title}</span>
+          <div key={n.id} className={`card ${selected.has(n.id) ? 'selected' : ''}`}>
+            <button
+              className={`cover ${n.coverImage ? 'has-image' : ''}`}
+              style={n.coverImage ? { backgroundImage: `url(${n.coverImage})` } : { background: n.cover }}
+              onClick={() => openNotebook(n)}
+              aria-pressed={selecting ? selected.has(n.id) : undefined}
+            >
+              {!n.coverImage && view === 'grid' && <span className="cover-label">{n.title}</span>}
+              {n.lock && <span className="cover-badge" title="Locked"><IconLock width={14} height={14} /></span>}
+              {selecting && <span className={`check ${selected.has(n.id) ? 'on' : ''}`} aria-hidden>✓</span>}
             </button>
             <div className="card-meta">
               <div>
@@ -228,14 +379,26 @@ export function Library({ folderId }: { folderId: string | null }) {
                   {n.pageIds.length} {n.pageIds.length === 1 ? 'page' : 'pages'} · {formatDate(n.updatedAt)}
                 </span>
               </div>
+              <button
+                className={`star ${n.favorite ? 'on' : ''}`}
+                aria-label={n.favorite ? 'Remove from favorites' : 'Add to favorites'}
+                aria-pressed={!!n.favorite}
+                onClick={() => store.updateNotebook({ ...n, favorite: !n.favorite }, false)}
+              >
+                <IconStar width={16} height={16} />
+              </button>
               <CardMenu
                 open={menuFor === n.id}
                 setOpen={(o) => setMenuFor(o ? n.id : null)}
                 items={[
                   { label: 'Rename', onSelect: () => setDialog({ kind: 'rename', target: { type: 'notebook', item: n } }) },
                   { label: 'Duplicate', onSelect: () => store.duplicateNotebook(n.id) },
-                  { label: 'Move to…', onSelect: () => setDialog({ kind: 'move', item: n, type: 'notebook' }) },
+                  { label: n.quick ? 'File into folder…' : 'Move to…', onSelect: () => setDialog({ kind: 'moveMany', ids: [n.id] }) },
                   { label: 'Merge into…', onSelect: () => setDialog({ kind: 'merge', item: n }) },
+                  { label: 'Change cover…', onSelect: () => setDialog({ kind: 'cover', item: n }) },
+                  n.lock
+                    ? { label: 'Remove password…', onSelect: () => setDialog({ kind: 'unlock', item: n }) }
+                    : { label: 'Lock with password…', onSelect: () => setDialog({ kind: 'lock', item: n }) },
                   { label: 'Move to trash', danger: true, onSelect: () => setDialog({ kind: 'delete', item: n, type: 'notebook' }) },
                 ]}
               />
@@ -273,6 +436,49 @@ export function Library({ folderId }: { folderId: string | null }) {
         </section>
       )}
 
+      {dialog?.kind === 'moveMany' && (
+        <MoveDialog
+          folders={folders}
+          moving={null}
+          onClose={() => setDialog(null)}
+          onMove={async (target) => {
+            for (const n of notebooks) if (dialog.ids.includes(n.id)) await store.updateNotebook({ ...n, folderId: target, quick: false }, false)
+            setDialog(null)
+            endSelect()
+          }}
+        />
+      )}
+      {dialog?.kind === 'cover' && <CoverDialog nb={dialog.item} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'folderStyle' && <FolderStyleDialog folder={dialog.item} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'lock' && (
+        <PasswordDialog
+          title={`Lock “${dialog.item.title}”`}
+          confirm
+          note="You'll need this password to open the notebook. It can't be recovered, so keep it somewhere safe. The lock hides the pages in GutNotes; it doesn't encrypt them on this device."
+          action="Lock"
+          onClose={() => setDialog(null)}
+          onSubmit={async (pw) => {
+            await store.updateNotebook({ ...dialog.item, lock: await makeLock(pw) }, false)
+            markUnlocked(dialog.item.id, false)
+            setDialog(null)
+            return true
+          }}
+        />
+      )}
+      {dialog?.kind === 'unlock' && (
+        <PasswordDialog
+          title={`Remove the password from “${dialog.item.title}”`}
+          action="Remove"
+          onClose={() => setDialog(null)}
+          onSubmit={async (pw) => {
+            if (!dialog.item.lock || !(await checkLock(dialog.item.lock, pw))) return false
+            const { lock: _lock, ...rest } = dialog.item
+            await store.updateNotebook(rest, false)
+            setDialog(null)
+            return true
+          }}
+        />
+      )}
       {dialog?.kind === 'language' && (
         <LanguageDialog
           value={getOcrLang()}
@@ -636,4 +842,138 @@ function Highlight({ text, q }: { text: string; q: string }) {
   }
   parts.push(text.slice(at))
   return <>{parts}</>
+}
+
+type SortKey = 'edited' | 'created' | 'name' | 'pages'
+const SORTERS: Record<SortKey, (a: Notebook, b: Notebook) => number> = {
+  edited: (a, b) => b.updatedAt - a.updatedAt,
+  created: (a, b) => b.createdAt - a.createdAt,
+  name: (a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }),
+  pages: (a, b) => b.pageIds.length - a.pageIds.length,
+}
+
+/** Shrinks an uploaded image to a cover-sized data URL. */
+async function coverFromFile(file: File) {
+  const bmp = await createImageBitmap(file)
+  const W = 360
+  const H = 480
+  const c = document.createElement('canvas')
+  c.width = W
+  c.height = H
+  const ctx = c.getContext('2d')!
+  const s = Math.max(W / bmp.width, H / bmp.height)
+  ctx.drawImage(bmp, (W - bmp.width * s) / 2, (H - bmp.height * s) / 2, bmp.width * s, bmp.height * s)
+  return c.toDataURL('image/jpeg', 0.85)
+}
+
+function CoverDialog({ nb, onClose }: { nb: Notebook; onClose: () => void }) {
+  const [cover, setCover] = useState(nb.cover)
+  const [image, setImage] = useState(nb.coverImage)
+  const input = useRef<HTMLInputElement>(null)
+  return (
+    <Modal
+      title="Cover"
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            className="btn primary"
+            onClick={async () => {
+              await store.updateNotebook({ ...nb, cover, coverImage: image }, false)
+              onClose()
+            }}
+          >
+            Save
+          </button>
+        </>
+      }
+    >
+      <div className="cover-pick">
+        <div className="cover preview" style={image ? { backgroundImage: `url(${image})` } : { background: cover }} />
+        <div>
+          <div className="field">
+            <span>Colour</span>
+            <div className="swatches">
+              {COVERS.map((c) => (
+                <button key={c} aria-label={`Cover ${c}`} className={`swatch ${c === cover && !image ? 'on' : ''}`} style={{ background: c }} onClick={() => (setCover(c), setImage(undefined))} />
+              ))}
+              <input type="color" aria-label="Any colour" value={cover} onChange={(e) => (setCover(e.target.value), setImage(undefined))} />
+            </div>
+          </div>
+          <div className="field">
+            <span>Image</span>
+            <div className="row">
+              <button className="btn" onClick={() => input.current?.click()}>Upload image…</button>
+              {image && <button className="btn" onClick={() => setImage(undefined)}>Remove</button>}
+            </div>
+            <input
+              ref={input}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={async (e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (f) setImage(await coverFromFile(f))
+              }}
+            />
+          </div>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+const FOLDER_ICONS = ['', '📚', '🧪', '📐', '💼', '🎨', '🎵', '🌍', '💡', '📝', '⭐', '❤️']
+
+function FolderStyleDialog({ folder, onClose }: { folder: Folder; onClose: () => void }) {
+  const [color, setColor] = useState(folder.color ?? '#1f6f62')
+  const [icon, setIcon] = useState(folder.icon ?? '')
+  return (
+    <Modal
+      title={`“${folder.name}”`}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            className="btn primary"
+            onClick={async () => {
+              await store.updateFolder({ ...folder, color, icon: icon || undefined })
+              onClose()
+            }}
+          >
+            Save
+          </button>
+        </>
+      }
+    >
+      <div className="field">
+        <span>Colour</span>
+        <div className="swatches">
+          {COVERS.map((c) => (
+            <button key={c} aria-label={`Colour ${c}`} className={`swatch ${c === color ? 'on' : ''}`} style={{ background: c }} onClick={() => setColor(c)} />
+          ))}
+          <input type="color" aria-label="Any colour" value={color} onChange={(e) => setColor(e.target.value)} />
+          <input className="text-input hex" aria-label="Hex colour" value={color} onChange={(e) => /^#[0-9a-f]{0,6}$/i.test(e.target.value) && setColor(e.target.value)} />
+        </div>
+      </div>
+      <div className="field">
+        <span>Icon</span>
+        <div className="swatches">
+          {FOLDER_ICONS.map((i) => (
+            <button key={i || 'none'} className={`emoji-btn ${i === icon ? 'on' : ''}`} onClick={() => setIcon(i)} aria-label={i ? `Icon ${i}` : 'No icon'}>
+              {i || '∅'}
+            </button>
+          ))}
+          <input className="text-input hex" aria-label="Any emoji" placeholder="Emoji" maxLength={4} value={icon} onChange={(e) => setIcon(e.target.value)} />
+        </div>
+      </div>
+    </Modal>
+  )
 }

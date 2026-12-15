@@ -1,8 +1,8 @@
 export type PaperTemplate = 'blank' | 'lined' | 'grid' | 'dotted' | 'cornell'
 export type PaperColor = 'white' | 'cream' | 'dark'
 
-export type Tool = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'shape' | 'text' | 'hand'
-export type PenType = 'fountain' | 'ball' | 'brush'
+export type Tool = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'shape' | 'text' | 'hand' | 'tape' | 'laser'
+export type PenType = 'fountain' | 'ball' | 'brush' | 'pencil'
 export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse' | 'triangle'
 export type EraserMode = 'stroke' | 'partial'
 
@@ -23,6 +23,18 @@ export interface Stroke {
   shape?: boolean
   /** Fill colour for closed shapes. */
   fill?: string
+  /** Locked items can't be selected or erased until unlocked. */
+  locked?: boolean
+  /** When the stroke was written (ms since 1970), to sync it with audio. */
+  t?: number
+}
+
+export type FontId = 'sans' | 'serif' | 'mono' | 'hand' | `custom:${string}`
+
+/** Line spacing and line colour for ruled, grid and dotted paper. */
+export interface PaperOptions {
+  spacing?: number
+  lineColor?: string
 }
 
 export interface TextBox {
@@ -34,7 +46,7 @@ export interface TextBox {
   text: string
   color: string
   size: number
-  font: 'sans' | 'serif' | 'mono' | 'hand'
+  font: FontId
 }
 
 export interface ImageItem {
@@ -45,6 +57,29 @@ export interface ImageItem {
   h: number
   /** data: URL of the image. */
   src: string
+  locked?: boolean
+}
+
+/** A strip of tape that hides what's under it until tapped (a study aid). */
+export interface TapeItem {
+  id: string
+  x: number
+  y: number
+  w: number
+  h: number
+  color: string
+}
+
+export interface StickyNote {
+  id: string
+  x: number
+  y: number
+  w: number
+  h: number
+  color: string
+  text: string
+  /** Degrees. */
+  rotation: number
 }
 
 export interface Page {
@@ -56,6 +91,8 @@ export interface Page {
   texts?: TextBox[]
   images?: ImageItem[]
   links?: LinkItem[]
+  tapes?: TapeItem[]
+  stickies?: StickyNote[]
   /** Page size in page units; missing means A4 portrait. */
   w?: number
   h?: number
@@ -63,6 +100,7 @@ export interface Page {
   pdf?: { fileId: string; index: number }
   /** A custom template image (stored file) shown instead of the paper pattern. */
   bgFileId?: string
+  paperOpts?: PaperOptions
   /** Recognised handwriting and text in images, for search. */
   ocr?: OcrResult
 }
@@ -109,6 +147,37 @@ export interface Notebook {
   /** Set when the notebook is in the trash. */
   trashedAt?: number
   outline?: OutlineEntry[]
+  /** Starred in the library. */
+  favorite?: boolean
+  /** Uploaded cover image (data: URL), shown instead of the cover colour. */
+  coverImage?: string
+  /** Password lock (PBKDF2 hash). Hides the notebook's pages until unlocked. */
+  lock?: { salt: string; hash: string }
+  /** A QuickNote not yet filed into a folder. */
+  quick?: boolean
+  /** Audio recorded while writing; files live in the files store. */
+  recordings?: Recording[]
+  cards?: Flashcard[]
+}
+
+export interface Recording {
+  id: string
+  fileId: string
+  /** Wall-clock start, to line strokes up with the audio. */
+  startedAt: number
+  duration: number
+  name: string
+}
+
+export interface Flashcard {
+  id: string
+  front: string
+  back: string
+  /** Picture of the selection the card was made from. */
+  frontImg?: string
+  /** Leitner box 0-4; higher boxes come back less often. */
+  box: number
+  due: number
 }
 
 export interface Folder {
@@ -116,6 +185,9 @@ export interface Folder {
   name: string
   parentId: string | null
   createdAt: number
+  /** Folder colour (any CSS colour) and an emoji shown on the tile. */
+  color?: string
+  icon?: string
 }
 
 /** Default page size in page units (A4 at 96 dpi). */
