@@ -4,6 +4,7 @@ import { api, ApiError } from './api'
 import { checkSettings } from './settings'
 import { startFileSync, uploadFiles } from './filesync'
 import { maybeAutoBackup } from './cloudbackup'
+import { checkInbox } from './emailin'
 import { ackOutbox, applyRemote, collectOutbox, getMeta, onLocalChange, pendingCount, setMeta } from './db'
 
 export type SyncStatus = { state: 'idle' | 'syncing' | 'offline' | 'error'; pending: number; lastSyncedAt: number | null; error?: string }
@@ -64,6 +65,7 @@ async function cycle() {
       again = true // more files may be waiting
     }
     void maybeAutoBackup()
+    void checkInbox()
     setStatus({ state: 'idle', lastSyncedAt: Date.now(), pending: await pendingCount(), error: undefined })
   } catch (e) {
     const err = e as ApiError

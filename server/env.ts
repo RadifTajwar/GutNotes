@@ -26,6 +26,10 @@ const schema = z.object({
   R2_BUCKET: z.string().optional(),
   /** Optional S3-compatible endpoint instead of Cloudflare R2 (local testing, MinIO). */
   R2_ENDPOINT: z.string().url().optional(),
+  /** Email-in: the domain of the inbox addresses (e.g. in.example.com), handled by a Cloudflare Email Worker. */
+  INBOUND_DOMAIN: z.string().optional(),
+  /** Shared secret the Email Worker sends with each delivery. At least 32 characters. */
+  INBOUND_SECRET: z.string().min(32).optional(),
 })
 
 const parsed = schema.parse(process.env)

@@ -59,6 +59,26 @@ export async function importOfficeNotebook(file: File, folderId: string | null) 
   }
 }
 
+/** A notebook made from plain text, such as an emailed note. */
+export async function importTextNotebook(title: string, text: string, folderId: string | null) {
+  const { textToPages } = await import('./office')
+  const nb = await store.createNotebook({ title, folderId, cover: '#6b7f3a', template: 'blank', paperColor: 'white' })
+  return replacePages(nb, await textToPages(title, text, nb.id))
+}
+
+/** Imports any supported file as a notebook; backups restore and return null. */
+export async function importAnyFile(file: File, folderId: string | null): Promise<Notebook | null> {
+  const name = file.name.toLowerCase()
+  if (isOfficeFile(file)) return importOfficeNotebook(file, folderId)
+  if (file.type === 'application/pdf' || name.endsWith('.pdf')) return importPdfNotebook(file, folderId)
+  if (file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/.test(name)) return importImagesNotebook([file], folderId)
+  if (name.endsWith('.gutnotes')) {
+    await importBackup(file)
+    return null
+  }
+  throw new Error('GutNotes can open PDF, Word, PowerPoint, image and .gutnotes backup files.')
+}
+
 /** Copies a notebook opened from a share link into this library, with its PDFs and templates. */
 export async function copySharedNotebook(title: string, pages: Page[], folderId: string | null = null) {
   const ids = new Set<string>()

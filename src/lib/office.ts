@@ -204,3 +204,10 @@ export async function pptxToPages(file: Blob, notebookId: string) {
   }
   return pages
 }
+
+/** Plain text (e.g. an email body) → pages, with the subject as a heading. */
+export async function textToPages(title: string, text: string, notebookId: string) {
+  const blocks: Block[] = [{ kind: 'text', text: title, size: 26 }]
+  for (const para of text.replace(/\r/g, '').split(/\n{2,}/)) if (para.trim()) blocks.push({ kind: 'text', text: para.trim(), size: 16, gapBefore: 6 })
+  return flow(blocks, notebookId)
+}

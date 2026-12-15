@@ -18,6 +18,7 @@ import { DEFAULT_SETTINGS, PEN_COLORS, SIZES, Toolbar, type ToolSettings } from 
 import { Menu, Modal } from '../components/Modal'
 import { PaperPreview } from '../components/PaperPreview'
 import { IconBack, IconMinus, IconMore, IconPages, IconPlus, IconRedo, IconSearch, IconStylus, IconUndo, IconEye, IconPresent, IconMic, IconTimer, IconShare, IconComment } from '../components/Icons'
+import { dropboxEnabled, googleDriveEnabled, saveToDropbox, saveToGoogleDrive } from '../lib/clouddrive'
 import { CommentPins, CommentPrompt, CommentsPanel, ShareDialog, useComments } from './Sharing'
 import { AudioPanel, CardEditor, Recorder, StudyDialog, TabStrip, TimeKeeper, readPosition, savePosition, type Playback } from './Widgets'
 import { renderPage } from '../lib/render'
@@ -1648,6 +1649,21 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     }
   }
 
+  const saveToCloud = async (where: 'google' | 'dropbox') => {
+    await flush()
+    const title = nbRef.current?.title ?? 'Notebook'
+    setBusy(where === 'google' ? 'Saving to Google Drive…' : 'Saving to Dropbox…')
+    try {
+      const pdf = await exportPdf(title, pagesRef.current)
+      if (where === 'google') await saveToGoogleDrive(pdf, `${safeName(title)}.pdf`)
+      else await saveToDropbox(pdf, `${safeName(title)}.pdf`)
+      flash(where === 'google' ? 'Saved to Google Drive' : 'Saved to Dropbox')
+    } catch (e) {
+      flash((e as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
   const runExport = async (kind: 'pdf' | 'print' | 'image') => {
     await flush()
     const title = nbRef.current?.title ?? 'Notebook'
@@ -1837,6 +1853,8 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                 { label: themeLabel(), onSelect: nextTheme },
                 { label: 'Keyboard shortcuts (?)', onSelect: () => setHelpOpen(true) },
                 { label: 'Export as PDF', onSelect: () => void runExport('pdf') },
+                ...(googleDriveEnabled ? [{ label: 'Save PDF to Google Drive', onSelect: () => void saveToCloud('google') }] : []),
+                ...(dropboxEnabled ? [{ label: 'Save PDF to Dropbox', onSelect: () => void saveToCloud('dropbox') }] : []),
                 { label: 'Save this page as image', onSelect: () => void runExport('image') },
                 { label: 'Print…', onSelect: () => void runExport('print') },
                 ...(pages.length > 1 ? [{ label: 'Delete this page', danger: true, onSelect: () => setConfirmDelete(currentPage) }] : []),

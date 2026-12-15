@@ -97,3 +97,33 @@ export const comments = pgTable(
   },
   (t) => [index('comments_nb').on(t.ownerId, t.notebookId)],
 )
+
+/** Each user's private email-in address: <token>@INBOUND_DOMAIN. */
+export const inboxAddresses = pgTable('inbox_addresses', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  token: text('token').notNull().unique(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+/** Emailed files (or text) waiting for the user's devices to turn them into notebooks. */
+export const inboxItems = pgTable(
+  'inbox_items',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    filename: text('filename').notNull(),
+    contentType: text('content_type').notNull(),
+    /** R2 key of the attachment; null for a text-only email. */
+    key: text('key'),
+    text: text('text'),
+    subject: text('subject'),
+    sender: text('sender'),
+    done: boolean('done').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('inbox_user').on(t.userId, t.done)],
+)

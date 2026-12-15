@@ -7,6 +7,7 @@ import { auth } from './routes/auth.js'
 import { sync } from './routes/sync.js'
 import { files } from './routes/files.js'
 import { comments, share } from './routes/share.js'
+import { inbox } from './routes/inbox.js'
 
 export const app = new Hono<AppEnv>().basePath('/api')
 
@@ -24,6 +25,7 @@ app.route('/sync', sync)
 app.route('/files', files)
 app.route('/share', share)
 app.route('/comments', comments)
+app.route('/inbox', inbox)
 
 app.notFound((c) => c.json({ error: 'Not found' }, 404))
 app.onError((err, c) => {

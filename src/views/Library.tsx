@@ -14,11 +14,12 @@ import { nextTheme, themeLabel } from '../lib/theme'
 import { searchAll, type NotebookResult } from '../lib/search'
 import { getOcrLang, setOcrLang } from '../lib/ocr'
 import { FIND_KEY, LanguageDialog } from './Editor'
-import { exportBackup, importBackup, importImagesNotebook, importOfficeNotebook, importPdfNotebook, mergeNotebooks } from '../lib/importers'
+import { exportBackup, importAnyFile, importBackup, importImagesNotebook, importOfficeNotebook, importPdfNotebook, mergeNotebooks } from '../lib/importers'
 import { AccountMenu } from '../components/AccountMenu'
 import { useAuth } from '../lib/auth'
 import { api } from '../lib/api'
 import { CloudBackupsDialog } from '../components/CloudBackups'
+import { dropboxEnabled, googleDriveEnabled, pickFromDropbox, pickFromGoogleDrive } from '../lib/clouddrive'
 
 export const COVERS = ['#1f6f62', '#2f4b7c', '#b4543a', '#d9a441', '#6b4f8a', '#3d7d3a', '#c45a7a', '#4a4f57']
 
@@ -130,6 +131,20 @@ export function Library({ folderId }: { folderId: string | null }) {
         const n = await importBackup(files[0])
         setDialog({ kind: 'message', title: 'Backup restored', text: `Restored ${n} ${n === 1 ? 'notebook' : 'notebooks'}.` })
       }
+    } catch (e) {
+      setDialog({ kind: 'message', title: 'Import failed', text: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setBusy(null)
+    }
+  }
+  const importFromCloud = async (pickFile: () => Promise<File | null>) => {
+    try {
+      const f = await pickFile()
+      if (!f) return
+      setBusy(`Importing ${f.name}…`)
+      const nb = await importAnyFile(f, folderId)
+      if (nb) go.notebook(nb.id)
+      else setDialog({ kind: 'message', title: 'Backup restored', text: 'Your backup was restored.' })
     } catch (e) {
       setDialog({ kind: 'message', title: 'Import failed', text: e instanceof Error ? e.message : String(e) })
     } finally {
@@ -249,6 +264,8 @@ export function Library({ folderId }: { folderId: string | null }) {
                 { label: 'Import PDF…', onSelect: () => pick('pdf') },
                 { label: 'Import images…', onSelect: () => pick('images') },
                 { label: 'Import Word or PowerPoint…', onSelect: () => pick('office') },
+                ...(googleDriveEnabled ? [{ label: 'Import from Google Drive…', onSelect: () => void importFromCloud(pickFromGoogleDrive) }] : []),
+                ...(dropboxEnabled ? [{ label: 'Import from Dropbox…', onSelect: () => void importFromCloud(pickFromDropbox) }] : []),
                 { label: 'Back up everything', onSelect: backup },
                 { label: 'Restore from backup…', onSelect: () => pick('backup') },
                 ...(auth.status === 'signedIn' ? [{ label: 'Cloud backups…', onSelect: () => setCloudOpen(true) }] : []),
