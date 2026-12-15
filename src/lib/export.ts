@@ -1,0 +1,161 @@
+import { BlendMode, PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from 'pdf-lib'
+import { getFile } from './files'
+import { HIGHLIGHT_ALPHA, strokeSvgPath } from './ink'
+import { drawBackground, loadBackground, renderPage } from './render'
+import { pageH, pageW, type Page, type TextBox } from './types'
+
+const PT = 0.75 // page units (1/96 in) to PDF points (1/72 in)
+
+function hex(c: string) {
+  const m = /^#?([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(c.trim())
+  if (!m) return { color: rgb(0, 0, 0), alpha: 1 }
+  const n = parseInt(m[1], 16)
+  return {
+    color: rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255),
+    alpha: m[2] ? parseInt(m[2], 16) / 255 : 1,
+  }
+}
+
+async function canvasBytes(c: HTMLCanvasElement, type: 'image/png' | 'image/jpeg') {
+  const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), type, 0.9))
+  return new Uint8Array(await blob.arrayBuffer())
+}
+
+function wrap(font: PDFFont, size: number, text: string, max: number) {
+  const lines: string[] = []
+  for (const para of text.split('\n')) {
+    let line = ''
+    for (const word of para.split(/(\s+)/)) {
+      const test = line + word
+      if (line && font.widthOfTextAtSize(test, size) > max) {
+        lines.push(line.trimEnd())
+        line = word.trimStart()
+      } else line = test
+    }
+    lines.push(line)
+  }
+  return lines
+}
+
+async function drawPageContent(doc: PDFDocument, out: PDFPage, page: Page, fonts: Record<TextBox['font'], PDFFont>) {
+  // Page units start at the top-left of the visible (crop) box.
+  const box = out.getCropBox()
+  const X0 = box.x
+  const H = box.y + box.height
+  for (const im of page.images ?? []) {
+    const bytes = await fetch(im.src).then((r) => r.arrayBuffer())
+    const img = im.src.startsWith('data:image/png') ? await doc.embedPng(bytes) : await doc.embedJpg(bytes)
+    out.drawImage(img, { x: X0 + im.x * PT, y: H - (im.y + im.h) * PT, width: im.w * PT, height: im.h * PT })
+  }
+  for (const s of page.strokes) {
+    const path = strokeSvgPath(s)
+    if (!path) continue
+    const { color, alpha } = hex(s.color)
+    const hl = s.tool === 'highlighter'
+    const common = { x: X0, y: H, scale: PT, blendMode: hl ? BlendMode.Multiply : undefined }
+    if (s.shape) {
+      if (s.fill) {
+        const f = hex(s.fill)
+        out.drawSvgPath(path, { ...common, color: f.color, opacity: f.alpha })
+      }
+      out.drawSvgPath(path, { ...common, borderColor: color, borderWidth: s.size, borderOpacity: alpha, borderLineCap: 1 })
+    } else out.drawSvgPath(path, { ...common, color, opacity: hl ? HIGHLIGHT_ALPHA : alpha })
+  }
+  for (const t of page.texts ?? []) {
+    const font = fonts[t.font]
+    const { color } = hex(t.color)
+    const lh = t.size * 1.35
+    try {
+      wrap(font, t.size, t.text, t.w - 8).forEach((line, i) => {
+        out.drawText(line, {
+          x: X0 + (t.x + 5) * PT,
+          y: H - (t.y + 3 + i * lh + t.size * 0.95) * PT,
+          size: t.size * PT,
+          font,
+          color,
+        })
+      })
+    } catch {
+      // Characters the built-in PDF fonts can't encode: draw the box as a picture.
+      const c = await renderPage({ ...page, strokes: [], images: [], texts: [t] }, 2, { background: false })
+      const img = await doc.embedPng(await canvasBytes(c, 'image/png'))
+      out.drawImage(img, { x: X0, y: box.y, width: box.width, height: box.height })
+    }
+  }
+}
+
+/** Builds a PDF of the pages: ink, shapes and text stay vector, imported PDF pages keep their original content. */
+export async function exportPdf(title: string, pages: Page[]) {
+  const doc = await PDFDocument.create()
+  doc.setTitle(title)
+  doc.setCreator('GutNotes')
+  const fonts = {
+    sans: await doc.embedFont(StandardFonts.Helvetica),
+    serif: await doc.embedFont(StandardFonts.TimesRoman),
+    mono: await doc.embedFont(StandardFonts.Courier),
+    hand: await doc.embedFont(StandardFonts.HelveticaOblique),
+  }
+  const sources = new Map<string, PDFDocument>()
+  for (const page of pages) {
+    let out: PDFPage
+    if (page.pdf) {
+      let src = sources.get(page.pdf.fileId)
+      if (!src) {
+        const f = await getFile(page.pdf.fileId)
+        src = await PDFDocument.load(await f!.data.arrayBuffer(), { ignoreEncryption: true })
+        sources.set(page.pdf.fileId, src)
+      }
+      const [copied] = await doc.copyPages(src, [page.pdf.index])
+      out = doc.addPage(copied)
+    } else {
+      out = doc.addPage([pageW(page) * PT, pageH(page) * PT])
+      // Paper pattern or template as a background picture.
+      const c = document.createElement('canvas')
+      const k = 2
+      c.width = pageW(page) * k
+      c.height = pageH(page) * k
+      const ctx = c.getContext('2d')!
+      ctx.setTransform(k, 0, 0, k, 0, 0)
+      drawBackground(ctx, page, await loadBackground(page, k))
+      const bg = await doc.embedJpg(await canvasBytes(c, 'image/jpeg'))
+      out.drawImage(bg, { x: 0, y: 0, width: out.getWidth(), height: out.getHeight() })
+    }
+    await drawPageContent(doc, out, page, fonts)
+  }
+  return new Blob([(await doc.save()) as Uint8Array<ArrayBuffer>], { type: 'application/pdf' })
+}
+
+export async function pageToPng(page: Page, scale = 2) {
+  const c = await renderPage(page, scale)
+  return new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/png'))
+}
+
+export function download(blob: Blob, name: string) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
+}
+
+export const safeName = (s: string) => s.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'GutNotes'
+
+/** Prints pages by rendering them as pictures into a print-only container. */
+export async function printPages(pages: Page[]) {
+  const root = document.createElement('div')
+  root.className = 'print-root'
+  for (const p of pages) {
+    const c = await renderPage(p, 2)
+    const img = document.createElement('img')
+    img.src = c.toDataURL('image/png')
+    img.style.aspectRatio = `${pageW(p)} / ${pageH(p)}`
+    root.appendChild(img)
+  }
+  document.body.appendChild(root)
+  await Promise.all([...root.querySelectorAll('img')].map((i) => i.decode().catch(() => null)))
+  window.print()
+  root.remove()
+}
+

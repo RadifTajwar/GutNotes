@@ -18,10 +18,16 @@ const LINE_GAP = 32
 const TOP = 96
 
 /** Draws the paper background in page units; ctx must already be scaled. */
-export function drawPaper(ctx: CanvasRenderingContext2D, template: PaperTemplate, color: PaperColor) {
+export function drawPaper(
+  ctx: CanvasRenderingContext2D,
+  template: PaperTemplate,
+  color: PaperColor,
+  W: number = PAGE_W,
+  H: number = PAGE_H,
+) {
   const c = PAPER_COLORS[color]
   ctx.fillStyle = c.bg
-  ctx.fillRect(0, 0, PAGE_W, PAGE_H)
+  ctx.fillRect(0, 0, W, H)
   ctx.strokeStyle = c.line
   ctx.fillStyle = c.line
   ctx.lineWidth = 1
@@ -29,28 +35,28 @@ export function drawPaper(ctx: CanvasRenderingContext2D, template: PaperTemplate
   switch (template) {
     case 'lined': {
       ctx.beginPath()
-      for (let y = TOP; y < PAGE_H - 24; y += LINE_GAP) {
+      for (let y = TOP; y < H - 24; y += LINE_GAP) {
         ctx.moveTo(0, y)
-        ctx.lineTo(PAGE_W, y)
+        ctx.lineTo(W, y)
       }
       ctx.stroke()
       ctx.strokeStyle = color === 'dark' ? '#7a4b55' : '#efb1b8'
       ctx.beginPath()
       ctx.moveTo(80, 0)
-      ctx.lineTo(80, PAGE_H)
+      ctx.lineTo(80, H)
       ctx.stroke()
       break
     }
     case 'grid': {
       const g = 24
       ctx.beginPath()
-      for (let x = g; x < PAGE_W; x += g) {
+      for (let x = g; x < W; x += g) {
         ctx.moveTo(x, 0)
-        ctx.lineTo(x, PAGE_H)
+        ctx.lineTo(x, H)
       }
-      for (let y = g; y < PAGE_H; y += g) {
+      for (let y = g; y < H; y += g) {
         ctx.moveTo(0, y)
-        ctx.lineTo(PAGE_W, y)
+        ctx.lineTo(W, y)
       }
       ctx.globalAlpha = 0.7
       ctx.stroke()
@@ -59,8 +65,8 @@ export function drawPaper(ctx: CanvasRenderingContext2D, template: PaperTemplate
     }
     case 'dotted': {
       const g = 24
-      for (let x = g; x < PAGE_W; x += g) {
-        for (let y = g; y < PAGE_H; y += g) {
+      for (let x = g; x < W; x += g) {
+        for (let y = g; y < H; y += g) {
           ctx.beginPath()
           ctx.arc(x, y, 1.3, 0, Math.PI * 2)
           ctx.fill()
@@ -70,19 +76,19 @@ export function drawPaper(ctx: CanvasRenderingContext2D, template: PaperTemplate
     }
     case 'cornell': {
       ctx.beginPath()
-      for (let y = TOP; y < PAGE_H - 200; y += LINE_GAP) {
+      for (let y = TOP; y < H - 200; y += LINE_GAP) {
         ctx.moveTo(200, y)
-        ctx.lineTo(PAGE_W, y)
+        ctx.lineTo(W, y)
       }
       ctx.stroke()
       ctx.lineWidth = 2
       ctx.beginPath()
       ctx.moveTo(0, TOP - LINE_GAP)
-      ctx.lineTo(PAGE_W, TOP - LINE_GAP)
+      ctx.lineTo(W, TOP - LINE_GAP)
       ctx.moveTo(200, TOP - LINE_GAP)
-      ctx.lineTo(200, PAGE_H - 200)
-      ctx.moveTo(0, PAGE_H - 200)
-      ctx.lineTo(PAGE_W, PAGE_H - 200)
+      ctx.lineTo(200, H - 200)
+      ctx.moveTo(0, H - 200)
+      ctx.lineTo(W, H - 200)
       ctx.stroke()
       break
     }

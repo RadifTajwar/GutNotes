@@ -9,7 +9,7 @@ import {
 } from '../lib/geometry'
 import { PAPER_COLORS, TEMPLATES } from '../lib/paper'
 import {
-  PAGE_H, PAGE_W, type ImageItem, type Notebook, type Page, type PaperColor, type PaperTemplate, type Point,
+  PAGE_SIZES, PAGE_W, pageH, pageW, type ImageItem, type LinkItem, type OutlineEntry, type Notebook, type Page, type PaperColor, type PaperTemplate, type Point,
   type Stroke, type TextBox, type Tool,
 } from '../lib/types'
 import { PageView, type PageHandle } from './PageView'
@@ -17,7 +17,12 @@ import { SelectionFrame, TextLayer } from './Overlays'
 import { DEFAULT_SETTINGS, PEN_COLORS, SIZES, Toolbar, type ToolSettings } from './Toolbar'
 import { Menu, Modal } from '../components/Modal'
 import { PaperPreview } from '../components/PaperPreview'
-import { IconBack, IconMinus, IconPages, IconPlus, IconRedo, IconStylus, IconUndo } from '../components/Icons'
+import { IconBack, IconMinus, IconMore, IconPages, IconPlus, IconRedo, IconStylus, IconUndo } from '../components/Icons'
+import { Sidebar, type PageAction } from './Sidebar'
+import { download, exportPdf, pageToPng, printPages, safeName } from '../lib/export'
+import { copyPagesTo, pdfToPages } from '../lib/importers'
+import { saveFile } from '../lib/files'
+import { openPdfData } from '../lib/pdf'
 
 const MIN_ZOOM = 0.35
 const MAX_ZOOM = 4
@@ -165,7 +170,13 @@ export function Editor({ id }: { id: string }) {
   const [, setHistoryTick] = useState(0)
   const [pagesMenu, setPagesMenu] = useState(false)
   const [templateDialog, setTemplateDialog] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState<number | null>(null)
+  const [sidebar, setSidebar] = useState(() => loadPref('sidebar', false))
+  const [horizontal, setHorizontal] = useState(() => loadPref('horizontal', false))
+  const [busy, setBusy] = useState<string | null>(null)
+  const [pickNotebook, setPickNotebook] = useState<{ title: string; onPick: (n: Notebook) => void } | null>(null)
+  const [prompt, setPrompt] = useState<{ title: string; label: string; initial: string; onSubmit: (v: string) => void } | null>(null)
+  const pdfInput = useRef<HTMLInputElement>(null)
   const [selection, setSelection] = useState<Selection | null>(null)
   const [editingText, setEditingText] = useState<{ pageId: string; id: string; before: Page } | null>(null)
 
@@ -228,6 +239,8 @@ export function Editor({ id }: { id: string }) {
 
   useEffect(() => savePref('tools', settings), [settings])
   useEffect(() => savePref('stylusOnly', stylusOnly), [stylusOnly])
+  useEffect(() => savePref('sidebar', sidebar), [sidebar])
+  useEffect(() => savePref('horizontal', horizontal), [horizontal])
   useEffect(() => {
     if (zoom) savePref('zoom', zoom)
   }, [zoom])
@@ -353,15 +366,20 @@ export function Editor({ id }: { id: string }) {
   const updateCurrentPage = useCallback(() => {
     const scroller = scrollerRef.current
     if (!scroller) return
-    const mid = scroller.getBoundingClientRect().top + scroller.clientHeight / 2
+    const r = scroller.getBoundingClientRect()
+    const mid = horizontalRef.current ? r.left + scroller.clientWidth / 2 : r.top + scroller.clientHeight / 2
     let best = 0
     pagesRef.current.forEach((p, i) => {
       const h = handles.current.get(p.id)
-      if (h && h.el.getBoundingClientRect().top <= mid) best = i
+      if (!h) return
+      const pr = h.el.getBoundingClientRect()
+      if ((horizontalRef.current ? pr.left : pr.top) <= mid) best = i
     })
     setCurrentPage(best)
   }, [])
-  useEffect(updateCurrentPage, [pages.length, zoom, updateCurrentPage])
+  const horizontalRef = useRef(horizontal)
+  horizontalRef.current = horizontal
+  useEffect(updateCurrentPage, [pages.length, zoom, horizontal, updateCurrentPage])
 
   const register = useCallback((pid: string, h: PageHandle | null) => {
     if (h) handles.current.set(pid, h)
@@ -387,7 +405,7 @@ export function Editor({ id }: { id: string }) {
     const ctx = h.live.getContext('2d')!
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, h.live.width, h.live.height)
-    const s = h.live.width / PAGE_W
+    const s = h.live.width / h.w
     ctx.setTransform(s, 0, 0, s, 0, 0)
     return { ctx, dark: h.dark }
   }
@@ -502,10 +520,12 @@ export function Editor({ id }: { id: string }) {
     const img = await fileToImage(file)
     const page = at ? getPage(at.pageId) : pagesRef.current[currentPageRef.current]
     if (!page) return
-    let w = Math.min(img.w, PAGE_W * 0.6)
+    const PW = pageW(page)
+    const PH = pageH(page)
+    let w = Math.min(img.w, PW * 0.6)
     let h = (w * img.h) / img.w
-    if (h > PAGE_H * 0.6) {
-      h = PAGE_H * 0.6
+    if (h > PH * 0.6) {
+      h = PH * 0.6
       w = (h * img.w) / img.h
     }
     const item: ImageItem = {
@@ -513,8 +533,8 @@ export function Editor({ id }: { id: string }) {
       src: img.src,
       w,
       h,
-      x: at ? at.x - w / 2 : (PAGE_W - w) / 2,
-      y: at ? at.y - h / 2 : (PAGE_H - h) / 3,
+      x: at ? at.x - w / 2 : (PW - w) / 2,
+      y: at ? at.y - h / 2 : (PH - h) / 3,
     }
     commit({ ...page, images: [...(page.images ?? []), item] })
     const sel = emptySel(page.id)
@@ -633,7 +653,7 @@ export function Editor({ id }: { id: string }) {
       const page = getPage(pid)
       if (!page) return
       const t: TextBox = {
-        id: newId(), x, y: y - SIZES.text[settings.sizeIdx.text] * 0.7, w: Math.min(360, PAGE_W - x - 24),
+        id: newId(), x, y: y - SIZES.text[settings.sizeIdx.text] * 0.7, w: Math.min(360, pageW(page) - x - 24),
         text: '', color: settings.textColor, size: SIZES.text[settings.sizeIdx.text], font: settings.textFont,
       }
       if (t.w < 80) t.w = 160
@@ -913,6 +933,11 @@ export function Editor({ id }: { id: string }) {
         selectionAction('delete')
       } else if (e.key === 'Escape') {
         setSelection(null)
+      } else if (!mod && (e.key === 'PageDown' || e.key === 'PageUp' || (horizontalRef.current && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')))) {
+        e.preventDefault()
+        const dir = e.key === 'PageDown' || e.key === 'ArrowRight' ? 1 : -1
+        const next = pagesRef.current[Math.min(pagesRef.current.length - 1, Math.max(0, currentPageRef.current + dir))]
+        if (next) scrollToPage(next.id)
       } else if (!mod) {
         const keys: Record<string, Tool> = { p: 'pen', h: 'highlighter', e: 'eraser', l: 'lasso', s: 'shape', t: 'text' }
         if (keys[k]) setTool(keys[k])
@@ -968,40 +993,101 @@ export function Editor({ id }: { id: string }) {
     nbRef.current = await store.updateNotebook(next)
   }
   const scrollToPage = (pid: string) =>
-    requestAnimationFrame(() => handles.current.get(pid)?.el.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+    requestAnimationFrame(() =>
+      handles.current.get(pid)?.el.scrollIntoView({ behavior: 'smooth', block: horizontalRef.current ? 'center' : 'start', inline: 'center' }),
+    )
 
-  const addPage = async () => {
-    if (!nb) return
-    const cur = pages[currentPage] ?? pages[pages.length - 1]
-    const page: Page = {
-      id: newId(),
-      notebookId: nb.id,
-      template: cur?.template ?? 'lined',
-      paperColor: cur?.paperColor ?? 'white',
-      strokes: [],
-    }
-    const at = currentPage + 1
-    const nextPages = [...pages.slice(0, at), page, ...pages.slice(at)]
+  /** Replaces the page list and saves the notebook's page order. */
+  const setPageList = async (nextPages: Page[], newPages: Page[] = []) => {
+    if (!nbRef.current) return
     setPages(nextPages)
     pagesRef.current = nextPages
-    await store.putPages([page])
-    await saveNotebook({ ...nb, pageIds: nextPages.map((p) => p.id) })
-    scrollToPage(page.id)
+    if (newPages.length) await store.putPages(newPages)
+    await saveNotebook({ ...nbRef.current, pageIds: nextPages.map((p) => p.id) })
   }
 
-  const deleteCurrentPage = async () => {
-    if (!nb || pages.length <= 1) return
-    const victim = pages[currentPage]
-    const nextPages = pages.filter((p) => p.id !== victim.id)
-    const touchesVictim = (a: Action) => a.some((c) => c.pageId === victim.id)
-    undoStack.current = undoStack.current.filter((a) => !touchesVictim(a))
-    redoStack.current = redoStack.current.filter((a) => !touchesVictim(a))
-    dirty.current.delete(victim.id)
-    if (selection?.pageId === victim.id) setSelection(null)
-    setPages(nextPages)
-    pagesRef.current = nextPages
-    await saveNotebook({ ...nb, pageIds: nextPages.map((p) => p.id) })
+  const blankLike = (like?: Page): Page => ({
+    id: newId(),
+    notebookId: nbRef.current!.id,
+    template: like?.pdf ? 'blank' : like?.template ?? 'lined',
+    paperColor: like?.pdf ? 'white' : like?.paperColor ?? 'white',
+    strokes: [],
+    w: like?.w,
+    h: like?.h,
+    bgFileId: like?.bgFileId,
+  })
+
+  const insertPages = async (at: number, newPages: Page[]) => {
+    const list = pagesRef.current
+    await setPageList([...list.slice(0, at), ...newPages, ...list.slice(at)], newPages)
+    if (newPages[0]) scrollToPage(newPages[0].id)
+  }
+
+  const addPage = () => insertPages(currentPageRef.current + 1, [blankLike(pagesRef.current[currentPageRef.current])])
+
+  const forgetPage = (pid: string) => {
+    const touches = (a: Action) => a.some((c) => c.pageId === pid)
+    undoStack.current = undoStack.current.filter((a) => !touches(a))
+    redoStack.current = redoStack.current.filter((a) => !touches(a))
+    dirty.current.delete(pid)
+    if (selRef.current?.pageId === pid) setSelection(null)
+  }
+
+  const deletePageAt = async (i: number) => {
+    const list = pagesRef.current
+    if (list.length <= 1) return
+    const victim = list[i]
+    forgetPage(victim.id)
+    const outline = nbRef.current?.outline?.filter((o) => o.pageId !== victim.id)
+    if (nbRef.current) nbRef.current = { ...nbRef.current, outline }
+    await setPageList(list.filter((p) => p.id !== victim.id))
     await store.deletePage(victim.id)
+  }
+
+  const movePage = async (from: number, to: number) => {
+    const list = [...pagesRef.current]
+    const [p] = list.splice(from, 1)
+    list.splice(to, 0, p)
+    await setPageList(list)
+  }
+
+  const pageAction = async (i: number, a: PageAction) => {
+    const page = pagesRef.current[i]
+    if (!page) return
+    switch (a) {
+      case 'insertBefore':
+        return insertPages(i, [blankLike(page)])
+      case 'insertAfter':
+        return insertPages(i + 1, [blankLike(page)])
+      case 'duplicate':
+        return insertPages(i + 1, [{ ...structuredClone(page), id: newId(), links: undefined }])
+      case 'moveUp':
+        return movePage(i, i - 1)
+      case 'moveDown':
+        return movePage(i, i + 1)
+      case 'delete':
+        return setConfirmDelete(i)
+      case 'outline':
+        return setPrompt({
+          title: 'Add to outline',
+          label: 'Title',
+          initial: `Page ${i + 1}`,
+          onSubmit: (title) =>
+            void saveNotebook({ ...nbRef.current!, outline: [...(nbRef.current!.outline ?? []), { id: newId(), title, pageId: page.id }] }),
+        })
+      case 'exportImage':
+        return download(await pageToPng(page), `${safeName(nbRef.current?.title ?? 'Page')} - page ${i + 1}.png`)
+      case 'copyTo':
+      case 'moveTo':
+        return setPickNotebook({
+          title: a === 'copyTo' ? `Copy page ${i + 1} to…` : `Move page ${i + 1} to…`,
+          onPick: async (target) => {
+            await flush()
+            await copyPagesTo([page], target)
+            if (a === 'moveTo') await deletePageAt(pagesRef.current.findIndex((p) => p.id === page.id))
+          },
+        })
+    }
   }
 
   const clearCurrentPage = () => {
@@ -1011,9 +1097,67 @@ export function Editor({ id }: { id: string }) {
     commit({ ...page, strokes: [], texts: [], images: [] })
   }
 
-  const setPaper = (template: PaperTemplate, paperColor: PaperColor, all: boolean) => {
-    const targets = all ? pages : [pages[currentPage]]
-    for (const p of targets) putPage({ ...p, template, paperColor })
+  const applyPaper = (all: boolean, patch: Partial<Page>) => {
+    const targets = all ? pagesRef.current : [pagesRef.current[currentPageRef.current]]
+    for (const p of targets) {
+      // PDF pages keep their own size.
+      const { w, h, ...rest } = patch
+      putPage({ ...p, ...rest, ...(p.pdf ? {} : { w, h }) })
+    }
+  }
+
+  const importPdfPages = async (file: File) => {
+    if (!nbRef.current) return
+    setBusy('Importing PDF…')
+    try {
+      const { pages: newPages, outline } = await pdfToPages(file, nbRef.current.id, file.name)
+      await insertPages(currentPageRef.current + 1, newPages)
+      if (outline.length) await saveNotebook({ ...nbRef.current!, outline: [...(nbRef.current!.outline ?? []), ...outline] })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const runExport = async (kind: 'pdf' | 'print' | 'image') => {
+    await flush()
+    const title = nbRef.current?.title ?? 'Notebook'
+    setBusy(kind === 'pdf' ? 'Making PDF…' : kind === 'print' ? 'Preparing to print…' : 'Saving image…')
+    try {
+      if (kind === 'pdf') download(await exportPdf(title, pagesRef.current), `${safeName(title)}.pdf`)
+      else if (kind === 'print') await printPages(pagesRef.current)
+      else return pageAction(currentPageRef.current, 'exportImage')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  // ---------- links ----------
+  const addLinkFromSelection = () => {
+    const sel = selRef.current
+    const page = sel && getPage(sel.pageId)
+    const box = page && sel && selectionBox(page, sel)
+    if (!page || !box) return
+    setPrompt({
+      title: 'Add link',
+      label: 'Web address, or a page number in this notebook',
+      initial: '',
+      onSubmit: (v) => {
+        const n = Number(v)
+        const link: LinkItem = { id: newId(), x: box.x, y: box.y, w: box.w, h: box.h }
+        if (Number.isInteger(n) && n >= 1 && n <= pagesRef.current.length) link.pageId = pagesRef.current[n - 1].id
+        else link.url = /^[a-z]+:/i.test(v) ? v : `https://${v}`
+        commit({ ...page, links: [...(page.links ?? []), link] })
+        setSelection(null)
+      },
+    })
+  }
+  const openLink = (l: LinkItem) => {
+    if (l.pageId) scrollToPage(l.pageId)
+    else if (l.url && /^(https?|mailto):/i.test(l.url)) window.open(l.url, '_blank', 'noopener')
+  }
+  const removeLink = (pageId: string, id: string) => {
+    const page = getPage(pageId)
+    if (page) commit({ ...page, links: page.links?.filter((l) => l.id !== id) })
   }
 
   if (missing)
@@ -1030,12 +1174,17 @@ export function Editor({ id }: { id: string }) {
   const selPage = selection ? pages.find((p) => p.id === selection.pageId) : undefined
   const selBox = selection && selPage ? selectionBox(selPage, selection) : null
   const dragging = gesture.current?.kind === 'move' || gesture.current?.kind === 'scale'
+  const maxW = pages.reduce((m, p) => Math.max(m, pageW(p)), PAGE_W)
+  const linksLive = tool === 'hand' || tool === 'lasso'
 
   return (
     <div className="editor">
       <header className="ed-header">
         <button className="icon-btn" aria-label="Back to library" onClick={() => go.library(nb?.folderId ?? null)}>
           <IconBack />
+        </button>
+        <button className={`icon-btn ${sidebar ? 'on' : ''}`} aria-label="Show pages" title="Pages and outline" onClick={() => setSidebar((v) => !v)}>
+          <IconPages />
         </button>
         {nb && (
           <input
@@ -1076,98 +1225,162 @@ export function Editor({ id }: { id: string }) {
         >
           <IconStylus />
         </button>
+        <span className="page-count">{pages.length ? `${currentPage + 1} / ${pages.length}` : ''}</span>
         <div className="new-wrap">
-          <button className="btn" onClick={() => setPagesMenu((v) => !v)}>
-            <IconPages width={18} height={18} />
-            {pages.length ? `${currentPage + 1} / ${pages.length}` : ''}
+          <button className="icon-btn" aria-label="More" onClick={() => setPagesMenu((v) => !v)}>
+            <IconMore />
           </button>
           {pagesMenu && (
             <Menu
               onClose={() => setPagesMenu(false)}
               items={[
                 { label: 'Add page after this one', onSelect: addPage },
-                { label: 'Change paper…', onSelect: () => setTemplateDialog(true) },
+                { label: 'Insert PDF pages…', onSelect: () => pdfInput.current?.click() },
+                { label: 'Paper, size and template…', onSelect: () => setTemplateDialog(true) },
                 ...(readClip() ? [{ label: 'Paste', onSelect: () => pasteClip(readClip()!) }] : []),
                 { label: 'Clear this page', onSelect: clearCurrentPage },
-                ...(pages.length > 1 ? [{ label: 'Delete this page', danger: true, onSelect: () => setConfirmDelete(true) }] : []),
+                { label: horizontal ? 'Scroll pages vertically' : 'Scroll pages horizontally', onSelect: () => setHorizontal((v) => !v) },
+                { label: 'Export as PDF', onSelect: () => void runExport('pdf') },
+                { label: 'Save this page as image', onSelect: () => void runExport('image') },
+                { label: 'Print…', onSelect: () => void runExport('print') },
+                ...(pages.length > 1 ? [{ label: 'Delete this page', danger: true, onSelect: () => setConfirmDelete(currentPage) }] : []),
               ]}
             />
           )}
         </div>
+        <input
+          ref={pdfInput}
+          type="file"
+          accept="application/pdf,.pdf"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0]
+            e.target.value = ''
+            if (f) void importPdfPages(f)
+          }}
+        />
       </header>
 
-      <Toolbar tool={tool} setTool={setTool} s={settings} set={set} onInsertImage={(f) => void insertImage(f)} />
-
-      <div
-        className={`scroller tool-${tool}`}
-        ref={scrollerRef}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={(e) => endGesture(e, false)}
-        onPointerCancel={(e) => endGesture(e, true)}
-        onPointerLeave={() => {
-          if (gesture.current?.kind === 'erase') return
-          if (tool === 'eraser') clearAllLive()
-        }}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={onDrop}
-        onScroll={updateCurrentPage}
-      >
-        {zoom > 0 && (
-          <div className="stack" ref={stackRef} style={{ width: PAGE_W * zoom, gap: PAGE_GAP * zoom }}>
-            {pages.map((p, i) => (
-              <PageView key={p.id} page={p} zoom={zoom} index={i} register={register}>
-                {p.texts?.length ? (
-                  <TextLayer
-                    texts={p.texts}
-                    zoom={zoom}
-                    interactive={tool === 'text'}
-                    editingId={editingText?.pageId === p.id ? editingText.id : null}
-                    onStartEdit={(tid) => startText(p.id, tid)}
-                    onChange={(tid, v) => changeText(p.id, tid, v)}
-                    onEndEdit={(tid) => endText(p.id, tid)}
-                  />
-                ) : null}
-                {selBox && selection?.pageId === p.id && (
-                  <SelectionFrame
-                    box={selBox}
-                    zoom={zoom}
-                    colors={dragging ? [] : PEN_COLORS.slice(0, 5)}
-                    onColor={recolorSelection}
-                    onAction={selectionAction}
-                  />
-                )}
-              </PageView>
-            ))}
-          </div>
+      <div className="ed-body">
+        {sidebar && (
+          <Sidebar
+            pages={pages}
+            current={currentPage}
+            outline={nb?.outline ?? []}
+            onSelect={(i) => scrollToPage(pages[i].id)}
+            onMove={(a, b) => void movePage(a, b)}
+            onAction={(i, a) => void pageAction(i, a)}
+            onAddPage={() => void insertPages(pages.length, [blankLike(pages[pages.length - 1])])}
+            onOutlineGo={(o) => scrollToPage(o.pageId)}
+            onOutlineRename={(o) =>
+              setPrompt({
+                title: 'Rename outline entry',
+                label: 'Title',
+                initial: o.title.trim(),
+                onSubmit: (title) => void saveNotebook({ ...nbRef.current!, outline: nbRef.current!.outline?.map((x) => (x.id === o.id ? { ...x, title } : x)) }),
+              })
+            }
+            onOutlineDelete={(o: OutlineEntry) => void saveNotebook({ ...nbRef.current!, outline: nbRef.current!.outline?.filter((x) => x.id !== o.id) })}
+          />
         )}
+        <div className="ed-main">
+          <Toolbar tool={tool} setTool={setTool} s={settings} set={set} onInsertImage={(f) => void insertImage(f)} />
+          <div
+            className={`scroller tool-${tool} ${horizontal ? 'horizontal' : ''}`}
+            ref={scrollerRef}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={(e) => endGesture(e, false)}
+            onPointerCancel={(e) => endGesture(e, true)}
+            onPointerLeave={() => {
+              if (gesture.current?.kind === 'erase') return
+              if (tool === 'eraser') clearAllLive()
+            }}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={onDrop}
+            onScroll={updateCurrentPage}
+          >
+            {zoom > 0 && (
+              <div className="stack" ref={stackRef} style={horizontal ? { gap: PAGE_GAP * zoom } : { width: maxW * zoom, gap: PAGE_GAP * zoom }}>
+                {pages.map((p, i) => (
+                  <PageView key={p.id} page={p} zoom={zoom} index={i} register={register}>
+                    {p.texts?.length ? (
+                      <TextLayer
+                        texts={p.texts}
+                        zoom={zoom}
+                        interactive={tool === 'text'}
+                        editingId={editingText?.pageId === p.id ? editingText.id : null}
+                        onStartEdit={(tid) => startText(p.id, tid)}
+                        onChange={(tid, v) => changeText(p.id, tid, v)}
+                        onEndEdit={(tid) => endText(p.id, tid)}
+                      />
+                    ) : null}
+                    {p.links?.map((l) => (
+                      <a
+                        key={l.id}
+                        className={`link-box ${linksLive ? 'live' : ''}`}
+                        style={{ left: l.x * zoom, top: l.y * zoom, width: l.w * zoom, height: l.h * zoom }}
+                        title={l.url ?? `Go to page ${pages.findIndex((x) => x.id === l.pageId) + 1}`}
+                        onPointerDown={(e) => {
+                          if (!linksLive) return
+                          e.stopPropagation()
+                          e.preventDefault()
+                          if (e.altKey) removeLink(p.id, l.id)
+                          else openLink(l)
+                        }}
+                      />
+                    ))}
+                    {selBox && selection?.pageId === p.id && (
+                      <SelectionFrame
+                        box={selBox}
+                        zoom={zoom}
+                        colors={dragging ? [] : PEN_COLORS.slice(0, 5)}
+                        onColor={recolorSelection}
+                        onAction={selectionAction}
+                        onLink={addLinkFromSelection}
+                      />
+                    )}
+                  </PageView>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
       {templateDialog && cur && (
         <PaperDialog
-          template={cur.template}
-          color={cur.paperColor}
+          page={cur}
           onClose={() => setTemplateDialog(false)}
-          onApply={(t, c, all) => {
-            setPaper(t, c, all)
+          onApply={async (all, patch, templateFile) => {
             setTemplateDialog(false)
+            if (templateFile) {
+              setBusy('Adding template…')
+              try {
+                patch.bgFileId = await templateFromFile(templateFile)
+              } finally {
+                setBusy(null)
+              }
+            }
+            applyPaper(all, patch)
           }}
         />
       )}
-      {confirmDelete && (
+      {confirmDelete !== null && (
         <Modal
           title="Delete this page?"
-          onClose={() => setConfirmDelete(false)}
+          onClose={() => setConfirmDelete(null)}
           footer={
             <>
-              <button className="btn" onClick={() => setConfirmDelete(false)}>
+              <button className="btn" onClick={() => setConfirmDelete(null)}>
                 Cancel
               </button>
               <button
                 className="btn danger"
                 onClick={() => {
-                  setConfirmDelete(false)
-                  void deleteCurrentPage()
+                  const i = confirmDelete
+                  setConfirmDelete(null)
+                  void deletePageAt(i)
                 }}
               >
                 Delete
@@ -1175,31 +1388,114 @@ export function Editor({ id }: { id: string }) {
             </>
           }
         >
-          <p>Page {currentPage + 1} and everything on it will be deleted. This can't be undone.</p>
+          <p>Page {confirmDelete + 1} and everything on it will be deleted. This can't be undone.</p>
         </Modal>
       )}
+      {pickNotebook && <NotebookPicker title={pickNotebook.title} exclude={nb?.id} onClose={() => setPickNotebook(null)} onPick={(n) => {
+        setPickNotebook(null)
+        pickNotebook.onPick(n)
+      }} />}
+      {prompt && <PromptDialog {...prompt} onClose={() => setPrompt(null)} />}
+      {busy && <div className="toast">{busy}</div>}
     </div>
   )
 }
 
-function PaperDialog(props: {
-  template: PaperTemplate
-  color: PaperColor
-  onClose: () => void
-  onApply: (t: PaperTemplate, c: PaperColor, all: boolean) => void
-}) {
-  const [t, setT] = useState(props.template)
-  const [c, setC] = useState(props.color)
+/** Stores an image or the first page of a PDF as a page template. */
+async function templateFromFile(file: File) {
+  if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+    const doc = await openPdfData(await file.arrayBuffer())
+    const page = await doc.getPage(1)
+    const vp = page.getViewport({ scale: 2 })
+    const c = document.createElement('canvas')
+    c.width = vp.width
+    c.height = vp.height
+    await page.render({ canvas: c, canvasContext: c.getContext('2d')!, viewport: vp }).promise
+    const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/png'))
+    return (await saveFile(blob, file.name)).id
+  }
+  return (await saveFile(file, file.name)).id
+}
+
+function NotebookPicker(props: { title: string; exclude?: string; onClose: () => void; onPick: (n: Notebook) => void }) {
+  const [list, setList] = useState<Notebook[]>([])
+  useEffect(() => {
+    void store.listNotebooks().then((all) => setList(all.filter((n) => !n.trashedAt && n.id !== props.exclude).sort((a, b) => b.updatedAt - a.updatedAt)))
+  }, [props.exclude])
+  return (
+    <Modal title={props.title} onClose={props.onClose}>
+      <div className="move-list">
+        {list.length === 0 && <p>There are no other notebooks yet.</p>}
+        {list.map((n) => (
+          <button key={n.id} onClick={() => props.onPick(n)}>
+            <span className="dot" style={{ background: n.cover }} /> {n.title}
+          </button>
+        ))}
+      </div>
+    </Modal>
+  )
+}
+
+function PromptDialog(props: { title: string; label: string; initial: string; onSubmit: (v: string) => void; onClose: () => void }) {
+  const [v, setV] = useState(props.initial)
+  const ok = v.trim().length > 0
+  const submit = () => {
+    if (!ok) return
+    props.onClose()
+    props.onSubmit(v.trim())
+  }
   return (
     <Modal
-      title="Change paper"
+      title={props.title}
       onClose={props.onClose}
       footer={
         <>
-          <button className="btn" onClick={() => props.onApply(t, c, true)}>
+          <button className="btn" onClick={props.onClose}>
+            Cancel
+          </button>
+          <button className="btn primary" disabled={!ok} onClick={submit}>
+            OK
+          </button>
+        </>
+      }
+    >
+      <label className="field">
+        <span>{props.label}</span>
+        <input className="text-input" autoFocus value={v} onFocus={(e) => e.target.select()} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
+      </label>
+    </Modal>
+  )
+}
+
+function PaperDialog(props: {
+  page: Page
+  onClose: () => void
+  onApply: (all: boolean, patch: Partial<Page>, templateFile?: File) => void
+}) {
+  const p = props.page
+  const [t, setT] = useState<PaperTemplate>(p.template)
+  const [c, setC] = useState<PaperColor>(p.paperColor)
+  const pw = pageW(p)
+  const ph = pageH(p)
+  const initialSize = PAGE_SIZES.find((s) => (s.w === pw && s.h === ph) || (s.w === ph && s.h === pw))?.id ?? 'a4'
+  const [size, setSize] = useState(initialSize)
+  const [landscape, setLandscape] = useState(pw > ph)
+  const [file, setFile] = useState<File | null>(null)
+  const patch = (): Partial<Page> => {
+    const s = PAGE_SIZES.find((x) => x.id === size)!
+    const [w, h] = landscape === s.w > s.h || s.w === s.h ? [s.w, s.h] : [s.h, s.w]
+    return { template: t, paperColor: c, w, h, bgFileId: undefined }
+  }
+  return (
+    <Modal
+      title="Paper, size and template"
+      onClose={props.onClose}
+      footer={
+        <>
+          <button className="btn" onClick={() => props.onApply(true, patch(), file ?? undefined)}>
             Apply to all pages
           </button>
-          <button className="btn primary" onClick={() => props.onApply(t, c, false)}>
+          <button className="btn primary" onClick={() => props.onApply(false, patch(), file ?? undefined)}>
             Apply to this page
           </button>
         </>
@@ -1207,18 +1503,40 @@ function PaperDialog(props: {
     >
       <div className="paper-options">
         {TEMPLATES.map((x) => (
-          <button key={x.id} className={`paper-option ${x.id === t ? 'on' : ''}`} onClick={() => setT(x.id)}>
+          <button key={x.id} className={`paper-option ${x.id === t && !file ? 'on' : ''}`} onClick={() => { setT(x.id); setFile(null) }}>
             <PaperPreview template={x.id} color={c} width={64} />
             <span>{x.label}</span>
           </button>
         ))}
+        <label className={`paper-option custom-template ${file ? 'on' : ''}`}>
+          <span className="custom-box">{file ? '✓' : '+'}</span>
+          <span>{file ? file.name.slice(0, 12) : 'Your own'}</span>
+          <input type="file" hidden accept="image/*,application/pdf,.pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+        </label>
       </div>
-      <div className="seg" style={{ marginTop: 16 }}>
-        {(Object.keys(PAPER_COLORS) as PaperColor[]).map((k) => (
-          <button key={k} className={k === c ? 'on' : ''} onClick={() => setC(k)}>
-            {PAPER_COLORS[k].label}
-          </button>
-        ))}
+      <div className="field" style={{ marginTop: 16 }}>
+        <span>Paper color</span>
+        <div className="seg">
+          {(Object.keys(PAPER_COLORS) as PaperColor[]).map((k) => (
+            <button key={k} className={k === c ? 'on' : ''} onClick={() => setC(k)}>
+              {PAPER_COLORS[k].label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="field">
+        <span>Page size{p.pdf ? ' (PDF pages keep their own size)' : ''}</span>
+        <div className="row">
+          <select className="mini-select" value={size} onChange={(e) => setSize(e.target.value)}>
+            {PAGE_SIZES.map((s) => (
+              <option key={s.id} value={s.id}>{s.label}</option>
+            ))}
+          </select>
+          <div className="seg small">
+            <button className={!landscape ? 'on' : ''} onClick={() => setLandscape(false)}>Portrait</button>
+            <button className={landscape ? 'on' : ''} onClick={() => setLandscape(true)}>Landscape</button>
+          </div>
+        </div>
       </div>
     </Modal>
   )
