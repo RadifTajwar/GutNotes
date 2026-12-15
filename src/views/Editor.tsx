@@ -33,6 +33,7 @@ import {
 } from './Extras'
 import { PasswordDialog } from '../components/PasswordDialog'
 import { CropDialog, applyCrop } from '../components/CropDialog'
+import { snapHighlight, textLinesNow, warmPdfText } from '../lib/hlsnap'
 import { checkLock, isUnlocked, markUnlocked } from '../lib/lock'
 import { searchPage, type Hit } from '../lib/search'
 import { getOcrLang, needsOcr, ocrKey, OCR_LANGUAGES, recognizePage, recognizeStrokes, setOcrLang } from '../lib/ocr'
@@ -210,6 +211,10 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const [pages, setPages] = useState<Page[]>([])
   const [missing, setMissing] = useState(false)
   const [tool, setToolState] = useState<Tool>('pen')
+  useEffect(() => {
+    // Load PDF text in the background so highlights can follow it as soon as they're drawn.
+    if (tool === 'highlighter') pages.forEach(warmPdfText)
+  }, [tool, pages])
   const [settings, setSettings] = useState<ToolSettings>(() => ({ ...DEFAULT_SETTINGS, ...loadPref('tools', {}) }))
   const [zoom, setZoom] = useState(() => loadPref('zoom', 0))
   const [stylusOnly, setStylusOnly] = useState(() => loadPref('stylusOnly', false))
@@ -1272,6 +1277,10 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       return
     }
 
+    if (tool === 'highlighter') {
+      const pg = getPage(pid)
+      if (pg) warmPdfText(pg)
+    }
     const hasPressure = e.pointerType === 'pen' && e.pressure > 0
     const stroke: Stroke = {
       id: newId(),
@@ -1513,7 +1522,8 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
             return
           }
         }
-        commit({ ...page, strokes: [...page.strokes, g.stroke] })
+        const bars = g.stroke.tool === 'highlighter' && settings.hlFollowText !== false && !g.ruler ? snapHighlight(g.stroke, textLinesNow(page)) : null
+        commit({ ...page, strokes: [...page.strokes, ...(bars ?? [g.stroke])] })
         return
       }
       case 'laser':

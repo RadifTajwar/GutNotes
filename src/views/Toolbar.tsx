@@ -29,6 +29,8 @@ export interface ToolSettings {
   shapeFill: boolean
   eraserMode: EraserMode
   eraseHighlighterOnly: boolean
+  /** Highlights over PDF or typed text snap to straight bars over the words. */
+  hlFollowText: boolean
   textFont: TextBox['font']
   tapeColor: string
   /** Tools hidden from the toolbar. */
@@ -54,6 +56,7 @@ export const DEFAULT_SETTINGS: ToolSettings = {
   shapeFill: false,
   eraserMode: 'stroke',
   eraseHighlighterOnly: false,
+  hlFollowText: true,
   textFont: 'sans',
   tapeColor: '#f2c14e',
   hiddenTools: [],
@@ -149,6 +152,17 @@ export function Toolbar(props: {
           ))}
           <button className={`chip ${s.shapeFill ? 'on' : ''}`} onClick={() => set({ shapeFill: !s.shapeFill })}>
             {tr('Fill')}
+          </button>
+        </div>
+      )}
+      {tool === 'highlighter' && (
+        <div className="group">
+          <button
+            className={`chip ${s.hlFollowText ? 'on' : ''}`}
+            title={tr('Highlights over PDF or typed text become straight bars over the words')}
+            onClick={() => set({ hlFollowText: !s.hlFollowText })}
+          >
+            {tr('Follow text')}
           </button>
         </div>
       )}
