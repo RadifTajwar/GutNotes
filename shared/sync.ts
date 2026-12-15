@@ -3,7 +3,7 @@
  * resolve conflicts the same way.
  */
 
-export type ItemKind = 'folder' | 'notebook' | 'page'
+export type ItemKind = 'folder' | 'notebook' | 'page' | 'settings'
 
 /** One record travelling between a device and the server. */
 export interface SyncItem {

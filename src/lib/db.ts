@@ -21,7 +21,9 @@ interface GutNotesDB extends DBSchema {
 }
 
 type Store = 'folders' | 'notebooks' | 'pages'
-const STORE: Record<ItemKind, Store> = { folder: 'folders', notebook: 'notebooks', page: 'pages' }
+const STORE: Record<Exclude<ItemKind, 'settings'>, Store> = { folder: 'folders', notebook: 'notebooks', page: 'pages' }
+/** Synced preferences live in the meta store under this prefix. */
+const settingsKey = (id: string) => `settings:${id}`
 const KIND: Record<Store, ItemKind> = { folders: 'folder', notebooks: 'notebook', pages: 'page' }
 
 let dbPromise: Promise<IDBPDatabase<GutNotesDB>> | null = null
@@ -276,7 +278,9 @@ export async function collectOutbox(maxItems: number, maxBytes: number) {
   const batch: { entry: OutboxEntry; item: SyncItem }[] = []
   let bytes = 0
   for (const entry of entries) {
-    const data = (await d.get(STORE[entry.kind], entry.id)) as Record<string, unknown> | undefined
+    const data = (
+      entry.kind === 'settings' ? await d.get('meta', settingsKey(entry.id)) : await d.get(STORE[entry.kind], entry.id)
+    ) as Record<string, unknown> | undefined
     const item: SyncItem = { kind: entry.kind, id: entry.id, data: data ?? null, updatedAt: entry.rev, deleted: !data }
     const size = JSON.stringify(item).length
     if (batch.length && (batch.length >= maxItems || bytes + size > maxBytes)) break
@@ -299,8 +303,17 @@ export async function ackOutbox(entries: OutboxEntry[]) {
 /** Write records that came from the server, merging with unsynced local edits. */
 export async function applyRemote(items: SyncItem[]) {
   if (!items.length) return
-  const tx = (await db()).transaction(['folders', 'notebooks', 'pages', 'outbox'], 'readwrite')
+  const tx = (await db()).transaction(['folders', 'notebooks', 'pages', 'outbox', 'meta'], 'readwrite')
+  const settings: SyncItem[] = []
   for (const remote of items) {
+    if (remote.kind === 'settings') {
+      // Last writer wins; a newer unsynced local change is kept and pushed later.
+      const pending = await tx.objectStore('outbox').get(`settings:${remote.id}`)
+      if (pending && pending.rev > remote.updatedAt) continue
+      if (remote.data) await tx.objectStore('meta').put(remote.data, settingsKey(remote.id))
+      settings.push(remote)
+      continue
+    }
     const store = tx.objectStore(STORE[remote.kind])
     const pending = await tx.objectStore('outbox').get(`${remote.kind}:${remote.id}`)
     let result = remote
@@ -312,7 +325,24 @@ export async function applyRemote(items: SyncItem[]) {
     else await store.put(result.data as never)
   }
   await tx.done
+  settings.forEach((r) => settingsHandler?.(r.id, r.data))
   notify()
+}
+
+let settingsHandler: ((id: string, data: Record<string, unknown> | null) => void) | null = null
+/** Called when synced settings arrive from another device. */
+export function onRemoteSettings(fn: typeof settingsHandler) {
+  settingsHandler = fn
+}
+export async function getSettings(id: string) {
+  return (await (await db()).get('meta', settingsKey(id))) as Record<string, unknown> | undefined
+}
+/** Save synced settings locally and queue them for upload. */
+export async function putSettings(id: string, data: Record<string, unknown>) {
+  const tx = (await db()).transaction(['meta', 'outbox'], 'readwrite')
+  tx.objectStore('meta').put(data, settingsKey(id))
+  track(tx, 'settings', id)
+  await tx.done
 }
 
 export async function getMeta<T>(key: string) {

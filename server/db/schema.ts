@@ -20,7 +20,7 @@ export const items = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     id: text('id').notNull(),
-    kind: text('kind', { enum: ['folder', 'notebook', 'page'] }).notNull(),
+    kind: text('kind', { enum: ['folder', 'notebook', 'page', 'settings'] }).notNull(),
     data: jsonb('data'),
     updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),
     deleted: boolean('deleted').notNull().default(false),
@@ -41,3 +41,59 @@ export const files = pgTable('files', {
   size: integer('size').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+/** A link anyone can open to view (and copy) one notebook. */
+export const shares = pgTable(
+  'shares',
+  {
+    token: text('token').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    notebookId: text('notebook_id').notNull(),
+    allowCopy: boolean('allow_copy').notNull().default(true),
+    allowComments: boolean('allow_comments').notNull().default(true),
+    revoked: boolean('revoked').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('shares_owner').on(t.userId, t.notebookId)],
+)
+
+/** Shares a signed-in person has opened, for their "Shared with me" list. */
+export const shareVisits = pgTable(
+  'share_visits',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    token: text('token')
+      .notNull()
+      .references(() => shares.token, { onDelete: 'cascade' }),
+    visitedAt: timestamp('visited_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.token] })],
+)
+
+/** Comments pinned to a spot on a page; replies point at their parent. */
+export const comments = pgTable(
+  'comments',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    notebookId: text('notebook_id').notNull(),
+    pageId: text('page_id').notNull(),
+    x: integer('x').notNull(),
+    y: integer('y').notNull(),
+    parentId: text('parent_id'),
+    authorId: text('author_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    authorName: text('author_name').notNull(),
+    text: text('text').notNull(),
+    resolved: boolean('resolved').notNull().default(false),
+    createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+  },
+  (t) => [index('comments_nb').on(t.ownerId, t.notebookId)],
+)

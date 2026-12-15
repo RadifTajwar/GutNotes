@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { PullResponse } from '../../shared/sync'
 import { api, ApiError } from './api'
+import { checkSettings } from './settings'
 import { ackOutbox, applyRemote, collectOutbox, getMeta, onLocalChange, pendingCount, setMeta } from './db'
 
 export type SyncStatus = { state: 'idle' | 'syncing' | 'offline' | 'error'; pending: number; lastSyncedAt: number | null; error?: string }
@@ -54,6 +55,8 @@ async function cycle() {
   try {
     await push()
     await pull()
+    // Settings are compared after pulling, so a new device takes the account's settings first.
+    if (await checkSettings()) await push()
     setStatus({ state: 'idle', lastSyncedAt: Date.now(), pending: await pendingCount(), error: undefined })
   } catch (e) {
     const err = e as ApiError

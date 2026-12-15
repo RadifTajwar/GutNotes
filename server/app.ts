@@ -6,6 +6,7 @@ import { csrf, type AppEnv } from './http.js'
 import { auth } from './routes/auth.js'
 import { sync } from './routes/sync.js'
 import { files } from './routes/files.js'
+import { comments, share } from './routes/share.js'
 
 export const app = new Hono<AppEnv>().basePath('/api')
 
@@ -21,6 +22,8 @@ app.get('/health', (c) => c.json({ ok: true }))
 app.route('/auth', auth)
 app.route('/sync', sync)
 app.route('/files', files)
+app.route('/share', share)
+app.route('/comments', comments)
 
 app.notFound((c) => c.json({ error: 'Not found' }, 404))
 app.onError((err, c) => {

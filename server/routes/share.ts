@@ -1,0 +1,274 @@
+import { Hono, type Context } from 'hono'
+import { and, asc, desc, eq, inArray } from 'drizzle-orm'
+import { randomBytes } from 'node:crypto'
+import { z } from 'zod'
+import { nanoid } from 'nanoid'
+import { db, schema } from '../db/client.js'
+import { readSession } from '../auth.js'
+import { requireAuth, type AppEnv } from '../http.js'
+import { json } from '../validate.js'
+import { signedGetUrl } from './files.js'
+
+const TOKEN = /^[A-Za-z0-9_-]{16,64}$/
+const MAX_PAGES = 2000
+
+type Share = typeof schema.shares.$inferSelect
+
+async function liveShare(token: string): Promise<Share | null> {
+  if (!TOKEN.test(token)) return null
+  const [row] = await (await db()).select().from(schema.shares).where(eq(schema.shares.token, token))
+  return row && !row.revoked ? row : null
+}
+
+async function notebookOf(userId: string, id: string) {
+  const [row] = await (await db())
+    .select()
+    .from(schema.items)
+    .where(and(eq(schema.items.userId, userId), eq(schema.items.id, id), eq(schema.items.kind, 'notebook')))
+  if (!row || row.deleted || !row.data) return null
+  return row.data as { title?: string; pageIds?: string[]; lock?: unknown; trashedAt?: number; fileKeys?: Record<string, string> }
+}
+
+/**
+ * Who may read or write comments on a notebook: its owner, or anyone holding
+ * a live share link for it that allows comments.
+ */
+async function commentAccess(c: Context, ownerId: string | undefined, notebookId: string, token: string | undefined) {
+  const s = await readSession(c)
+  if (token) {
+    const sh = await liveShare(token)
+    if (!sh || sh.notebookId !== notebookId) return null
+    return { ownerId: sh.userId, session: s, isOwner: s?.userId === sh.userId, canWrite: sh.allowComments || s?.userId === sh.userId }
+  }
+  if (!s || (ownerId && ownerId !== s.userId)) return null
+  return { ownerId: s.userId, session: s, isOwner: true, canWrite: true }
+}
+
+export const share = new Hono<AppEnv>()
+
+// ---------------- links (owner side) ----------------
+
+share.post(
+  '/',
+  requireAuth,
+  json(z.object({ notebookId: z.string().min(1).max(64), allowCopy: z.boolean().optional(), allowComments: z.boolean().optional() })),
+  async (c) => {
+    const userId = c.get('session').userId
+    const { notebookId, allowCopy, allowComments } = c.req.valid('json')
+    const nb = await notebookOf(userId, notebookId)
+    if (!nb) return c.json({ error: 'Sync this notebook first, then share it' }, 404)
+    if (nb.lock) return c.json({ error: 'Locked notebooks cannot be shared' }, 403)
+    const d = await db()
+    const [cur] = await d
+      .select()
+      .from(schema.shares)
+      .where(and(eq(schema.shares.userId, userId), eq(schema.shares.notebookId, notebookId), eq(schema.shares.revoked, false)))
+    if (cur) {
+      const next = { allowCopy: allowCopy ?? cur.allowCopy, allowComments: allowComments ?? cur.allowComments }
+      await d.update(schema.shares).set(next).where(eq(schema.shares.token, cur.token))
+      return c.json({ ...cur, ...next })
+    }
+    const row = {
+      token: randomBytes(18).toString('base64url'),
+      userId,
+      notebookId,
+      allowCopy: allowCopy ?? true,
+      allowComments: allowComments ?? true,
+    }
+    await d.insert(schema.shares).values(row)
+    return c.json(row)
+  },
+)
+
+/** My live links, and links other people shared that I have opened. */
+share.get('/mine', requireAuth, async (c) => {
+  const userId = c.get('session').userId
+  const d = await db()
+  const mine = await d
+    .select({ token: schema.shares.token, notebookId: schema.shares.notebookId, allowCopy: schema.shares.allowCopy, allowComments: schema.shares.allowComments })
+    .from(schema.shares)
+    .where(and(eq(schema.shares.userId, userId), eq(schema.shares.revoked, false)))
+  const visited = await d
+    .select({ token: schema.shares.token, ownerId: schema.shares.userId, notebookId: schema.shares.notebookId, visitedAt: schema.shareVisits.visitedAt, ownerName: schema.users.name })
+    .from(schema.shareVisits)
+    .innerJoin(schema.shares, eq(schema.shares.token, schema.shareVisits.token))
+    .innerJoin(schema.users, eq(schema.users.id, schema.shares.userId))
+    .where(and(eq(schema.shareVisits.userId, userId), eq(schema.shares.revoked, false)))
+    .orderBy(desc(schema.shareVisits.visitedAt))
+  const withMe = []
+  for (const v of visited) {
+    const nb = await notebookOf(v.ownerId, v.notebookId)
+    if (nb && !nb.trashedAt) withMe.push({ token: v.token, title: nb.title ?? 'Untitled', ownerName: v.ownerName ?? 'Someone', visitedAt: v.visitedAt })
+  }
+  return c.json({ mine, withMe })
+})
+
+share.delete('/:token', requireAuth, async (c) => {
+  const userId = c.get('session').userId
+  const token = c.req.param('token')
+  const d = await db()
+  const [row] = await d.select().from(schema.shares).where(eq(schema.shares.token, token))
+  if (!row || row.userId !== userId) return c.json({ error: 'Not found' }, 404)
+  await d.update(schema.shares).set({ revoked: true }).where(eq(schema.shares.token, token))
+  return c.json({ ok: true })
+})
+
+/** Take a shared notebook off my "Shared with me" list. */
+share.delete('/:token/visit', requireAuth, async (c) => {
+  const userId = c.get('session').userId
+  await (await db())
+    .delete(schema.shareVisits)
+    .where(and(eq(schema.shareVisits.userId, userId), eq(schema.shareVisits.token, c.req.param('token'))))
+  return c.json({ ok: true })
+})
+
+// ---------------- viewing (anyone with the link) ----------------
+
+share.get('/:token', async (c) => {
+  const sh = await liveShare(c.req.param('token'))
+  if (!sh) return c.json({ error: 'This link was turned off or never existed' }, 404)
+  const nb = await notebookOf(sh.userId, sh.notebookId)
+  if (!nb || nb.trashedAt || nb.lock) return c.json({ error: 'This notebook is no longer shared' }, 404)
+  const d = await db()
+  const ids = (nb.pageIds ?? []).slice(0, MAX_PAGES)
+  const rows = ids.length
+    ? await d
+        .select()
+        .from(schema.items)
+        .where(and(eq(schema.items.userId, sh.userId), inArray(schema.items.id, ids), eq(schema.items.kind, 'page')))
+    : []
+  const byId = new Map(rows.filter((r) => !r.deleted && r.data).map((r) => [r.id, r.data]))
+  const pages = ids.map((id) => byId.get(id)).filter(Boolean)
+  const [owner] = await d.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, sh.userId))
+
+  const s = await readSession(c)
+  if (s && s.userId !== sh.userId) {
+    await d
+      .insert(schema.shareVisits)
+      .values({ userId: s.userId, token: sh.token })
+      .onConflictDoUpdate({ target: [schema.shareVisits.userId, schema.shareVisits.token], set: { visitedAt: new Date() } })
+  }
+  // Never hand out the lock or other private fields; the viewer only needs these.
+  const { title, pageIds, fileKeys } = nb as { title?: string; pageIds?: string[]; fileKeys?: Record<string, string> }
+  return c.json({
+    notebook: { id: sh.notebookId, title: title ?? 'Untitled', pageIds, fileKeys: fileKeys ?? {}, cover: (nb as { cover?: string }).cover },
+    pages,
+    ownerName: owner?.name ?? 'Someone',
+    allowCopy: sh.allowCopy,
+    allowComments: sh.allowComments,
+    isOwner: s?.userId === sh.userId,
+    signedIn: !!s,
+  })
+})
+
+/** A short-lived download link for a PDF or template used by the shared notebook. */
+share.get('/:token/file', async (c) => {
+  const sh = await liveShare(c.req.param('token'))
+  if (!sh) return c.json({ error: 'Not found' }, 404)
+  const key = c.req.query('key') ?? ''
+  const nb = await notebookOf(sh.userId, sh.notebookId)
+  if (!nb || !Object.values(nb.fileKeys ?? {}).includes(key)) return c.json({ error: 'Not found' }, 404)
+  const url = await signedGetUrl(sh.userId, key)
+  if (!url) return c.json({ error: 'Not found' }, 404)
+  return c.json({ url })
+})
+
+// ---------------- comments ----------------
+
+const commentQuery = z.object({ notebookId: z.string().min(1).max(64), token: z.string().max(64).optional() })
+
+export const comments = new Hono<AppEnv>()
+
+comments.get('/', async (c) => {
+  const q = commentQuery.safeParse(c.req.query())
+  if (!q.success) return c.json({ error: 'Invalid request' }, 400)
+  const acc = await commentAccess(c, undefined, q.data.notebookId, q.data.token)
+  if (!acc) return c.json({ error: 'Not found' }, 404)
+  const rows = await (await db())
+    .select()
+    .from(schema.comments)
+    .where(and(eq(schema.comments.ownerId, acc.ownerId), eq(schema.comments.notebookId, q.data.notebookId)))
+    .orderBy(asc(schema.comments.createdAt))
+  return c.json({
+    comments: rows.map((r) => ({
+      id: r.id,
+      pageId: r.pageId,
+      x: r.x,
+      y: r.y,
+      parentId: r.parentId,
+      authorName: r.authorName,
+      mine: r.authorId === acc.session?.userId,
+      text: r.text,
+      resolved: r.resolved,
+      createdAt: r.createdAt,
+    })),
+    canWrite: acc.canWrite && !!acc.session,
+    isOwner: acc.isOwner,
+  })
+})
+
+comments.post(
+  '/',
+  requireAuth,
+  json(
+    z.object({
+      notebookId: z.string().min(1).max(64),
+      token: z.string().max(64).optional(),
+      pageId: z.string().min(1).max(64),
+      x: z.number().int().min(0).max(100000),
+      y: z.number().int().min(0).max(100000),
+      parentId: z.string().max(64).optional(),
+      text: z.string().trim().min(1).max(4000),
+    }),
+  ),
+  async (c) => {
+    const body = c.req.valid('json')
+    const acc = await commentAccess(c, undefined, body.notebookId, body.token)
+    if (!acc || !acc.canWrite) return c.json({ error: 'Comments are off for this notebook' }, 403)
+    const nb = await notebookOf(acc.ownerId, body.notebookId)
+    if (!nb || !(nb.pageIds ?? []).includes(body.pageId)) return c.json({ error: 'Page not found' }, 404)
+    const d = await db()
+    if (body.parentId) {
+      const [p] = await d.select().from(schema.comments).where(eq(schema.comments.id, body.parentId))
+      if (!p || p.ownerId !== acc.ownerId || p.notebookId !== body.notebookId) return c.json({ error: 'Comment not found' }, 404)
+    }
+    const userId = c.get('session').userId
+    const [me] = await d.select({ name: schema.users.name, email: schema.users.email }).from(schema.users).where(eq(schema.users.id, userId))
+    const row = {
+      id: nanoid(16),
+      ownerId: acc.ownerId,
+      notebookId: body.notebookId,
+      pageId: body.pageId,
+      x: body.x,
+      y: body.y,
+      parentId: body.parentId ?? null,
+      authorId: userId,
+      authorName: me?.name || me?.email.split('@')[0] || 'Someone',
+      text: body.text,
+      createdAt: Date.now(),
+    }
+    await d.insert(schema.comments).values(row)
+    return c.json({ id: row.id, authorName: row.authorName, createdAt: row.createdAt })
+  },
+)
+
+/** Resolve or reopen a thread: the notebook owner or the comment's author. */
+comments.patch('/:id', requireAuth, json(z.object({ resolved: z.boolean() })), async (c) => {
+  const userId = c.get('session').userId
+  const d = await db()
+  const [row] = await d.select().from(schema.comments).where(eq(schema.comments.id, c.req.param('id')))
+  if (!row || (row.ownerId !== userId && row.authorId !== userId)) return c.json({ error: 'Not found' }, 404)
+  await d.update(schema.comments).set({ resolved: c.req.valid('json').resolved }).where(eq(schema.comments.id, row.id))
+  return c.json({ ok: true })
+})
+
+/** Delete a comment (and its replies): the notebook owner or the comment's author. */
+comments.delete('/:id', requireAuth, async (c) => {
+  const userId = c.get('session').userId
+  const d = await db()
+  const [row] = await d.select().from(schema.comments).where(eq(schema.comments.id, c.req.param('id')))
+  if (!row || (row.ownerId !== userId && row.authorId !== userId)) return c.json({ error: 'Not found' }, 404)
+  await d.delete(schema.comments).where(eq(schema.comments.parentId, row.id))
+  await d.delete(schema.comments).where(eq(schema.comments.id, row.id))
+  return c.json({ ok: true })
+})

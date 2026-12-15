@@ -10,7 +10,7 @@ const MAX_BATCH = 200
 const PULL_LIMIT = 500
 
 const item = z.object({
-  kind: z.enum(['folder', 'notebook', 'page']),
+  kind: z.enum(['folder', 'notebook', 'page', 'settings']),
   id: z.string().min(1).max(64).regex(/^[\w-]+$/),
   data: z.record(z.string(), z.unknown()).nullable(),
   updatedAt: z.number().int().nonnegative(),

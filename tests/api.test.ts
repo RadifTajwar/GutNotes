@@ -104,3 +104,72 @@ test('sync push/pull, merge strokes, isolation between users', async () => {
   assert.equal((await a.req('DELETE', '/api/auth/me')).status, 200)
   assert.equal((await a.req('GET', '/api/sync/pull')).status, 401)
 })
+
+test('share links, shared with me, comments, settings sync', async () => {
+  const owner = new Client()
+  await owner.login('gina@example.com', 'Gina')
+  const friend = new Client()
+  await friend.login('hal@example.com', 'Hal')
+  const stranger = new Client()
+
+  const nb = (lock = false) => ({
+    kind: 'notebook', id: 'nb1', updatedAt: 1, deleted: false,
+    data: { id: 'nb1', title: 'Biology', pageIds: ['pg1'], cover: '#123', ...(lock ? { lock: { salt: 's', hash: 'h' } } : {}) },
+  })
+  const pg = { kind: 'page', id: 'pg1', updatedAt: 1, deleted: false, data: { id: 'pg1', notebookId: 'nb1', template: 'blank', paperColor: 'white', strokes: [{ id: 'k1' }] } }
+
+  // Only synced notebooks can be shared.
+  assert.equal((await owner.req('POST', '/api/share', { notebookId: 'nb1' })).status, 404)
+  await owner.req('POST', '/api/sync/push', { items: [nb(true), pg] })
+  assert.equal((await owner.req('POST', '/api/share', { notebookId: 'nb1' })).status, 403, 'locked notebooks stay private')
+  await owner.req('POST', '/api/sync/push', { items: [{ ...nb(), updatedAt: 2 }] })
+  const made = await owner.req('POST', '/api/share', { notebookId: 'nb1', allowComments: true })
+  assert.equal(made.status, 200)
+  const token = made.body.token as string
+  assert.equal((await owner.req('POST', '/api/share', { notebookId: 'nb1' })).body.token, token, 'one link per notebook')
+  assert.equal((await stranger.req('POST', '/api/share', { notebookId: 'nb1' })).status, 401)
+
+  // Anyone with the link can view; signed-in viewers get it in "Shared with me".
+  const view = await stranger.req('GET', `/api/share/${token}`)
+  assert.equal(view.status, 200)
+  assert.equal(view.body.notebook.title, 'Biology')
+  assert.equal(view.body.pages[0].strokes[0].id, 'k1')
+  assert.equal(view.body.notebook.lock, undefined)
+  assert.equal((await friend.req('GET', `/api/share/${token}`)).body.ownerName, 'Gina')
+  const mine = await friend.req('GET', '/api/share/mine')
+  assert.equal(mine.body.withMe[0].title, 'Biology')
+  assert.equal((await owner.req('GET', '/api/share/mine')).body.mine[0].token, token)
+  assert.equal((await friend.req('GET', '/api/share/bogus-token-1234567')).status, 404)
+
+  // Comments: friend comments through the link, owner replies and resolves.
+  assert.equal((await stranger.req('POST', '/api/comments', { notebookId: 'nb1', token, pageId: 'pg1', x: 1, y: 2, text: 'hi' })).status, 401)
+  const c1 = await friend.req('POST', '/api/comments', { notebookId: 'nb1', token, pageId: 'pg1', x: 10, y: 20, text: 'Nice diagram' })
+  assert.equal(c1.status, 200)
+  assert.equal((await friend.req('POST', '/api/comments', { notebookId: 'nb1', token, pageId: 'nope', x: 1, y: 1, text: 'x' })).status, 404)
+  assert.equal((await friend.req('POST', '/api/comments', { notebookId: 'nb1', pageId: 'pg1', x: 1, y: 1, text: 'no token' })).status, 404)
+  await owner.req('POST', '/api/comments', { notebookId: 'nb1', pageId: 'pg1', x: 10, y: 20, parentId: c1.body.id, text: 'Thanks!' })
+  let list = await owner.req('GET', '/api/comments?notebookId=nb1')
+  assert.equal(list.body.comments.length, 2)
+  assert.equal(list.body.comments[0].authorName, 'Hal')
+  assert.equal((await stranger.req('GET', `/api/comments?notebookId=nb1&token=${token}`)).body.comments.length, 2, 'link viewers can read')
+  assert.equal((await stranger.req('GET', '/api/comments?notebookId=nb1')).status, 404)
+  assert.equal((await owner.req('PATCH', `/api/comments/${c1.body.id}`, { resolved: true })).status, 200)
+  list = await friend.req('GET', `/api/comments?notebookId=nb1&token=${token}`)
+  assert.equal(list.body.comments[0].resolved, true)
+  assert.equal(list.body.comments[0].mine, true)
+
+  // Turning comments off, then revoking the link, cuts access.
+  await owner.req('POST', '/api/share', { notebookId: 'nb1', allowComments: false })
+  assert.equal((await friend.req('POST', '/api/comments', { notebookId: 'nb1', token, pageId: 'pg1', x: 1, y: 1, text: 'x' })).status, 403)
+  assert.equal((await friend.req('DELETE', `/api/share/${token}`)).status, 404, 'only the owner revokes')
+  assert.equal((await owner.req('DELETE', `/api/share/${token}`)).status, 200)
+  assert.equal((await friend.req('GET', `/api/share/${token}`)).status, 404)
+  assert.equal((await friend.req('GET', '/api/share/mine')).body.withMe.length, 0)
+  assert.equal((await friend.req('DELETE', `/api/comments/${c1.body.id}`)).status, 200, 'authors can delete their comments')
+  assert.equal((await owner.req('GET', '/api/comments?notebookId=nb1')).body.comments.length, 0, 'replies go with it')
+
+  // Settings travel as a sync record like any other.
+  await owner.req('POST', '/api/sync/push', { items: [{ kind: 'settings', id: 'prefs', updatedAt: 5, deleted: false, data: { 'gutnotes.theme': 'dark' } }] })
+  const pull = await owner.req('GET', '/api/sync/pull?since=0')
+  assert.equal(pull.body.items.find((i: any) => i.kind === 'settings').data['gutnotes.theme'], 'dark')
+})
