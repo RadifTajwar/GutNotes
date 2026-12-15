@@ -27,6 +27,13 @@ Open http://localhost:5173. To try it on an iPad on the same Wi-Fi, run `npm run
 - **Library tools:** import PDFs and images as notebooks, merge notebooks, a trash bin that keeps deleted notebooks for 30 days, and a backup file to save and restore everything.
 - **Search:** find inside a notebook (Ctrl/Cmd + F) with highlighted matches across typed text, PDF text and handwriting, or search every notebook from the library and jump straight to the page.
 - **Handwriting recognition:** handwriting and text in images (and scanned PDFs) are read on the device in the background with [Tesseract](https://github.com/naptha/tesseract.js), so they show up in search. Select ink with the lasso and tap **To text** to turn it into a typed text box. English works offline; 11 more languages download once when chosen.
+- **Library extras:** sort by date edited, date created, name or page count; favorites; grid or list view; folder colours and emoji icons; cover colours or your own cover image; select several notebooks to favorite, move, export or trash; password-lock a notebook; QuickNotes to jot something down and file it later.
+- **More tools:** pencil with grain (and tilt shading on supported styluses), ruler for straight lines at any angle, tape that hides content until tapped (for studying), a fading laser pointer, sticky notes, reusable elements and stickers, lock images and shapes in place, and a zoom window to write large in a strip that lands small on the page.
+- **Reading and presenting:** read-only mode, full-screen presentation with the laser pointer, document tabs that reopen where you left off.
+- **Study and focus:** record audio while you write and tap any ink to hear that moment (ink replays with the audio), flashcards from typed text or a lasso selection with spaced review, and a stopwatch and timer.
+- **Planner:** a linked yearly planner with month and week pages.
+- **Paper and text:** line spacing and line colour per page, your own fonts for text boxes, and web addresses in text become links. Pasted text becomes a text box.
+- **App:** light, dark or system appearance; a phone-sized layout; the toolbar can sit at the top, bottom or left, hide, show only the tools you pick and keep pen presets; stylus eraser button and pen hover preview; installed as an app it opens PDFs, images and backups from the system.
 - **Stylus-only mode:** once a stylus is detected, only the stylus draws and fingers scroll and zoom (palm rejection). Toggle it with the pencil button in the top bar.
 - **Offline and installable:** a PWA with all data in IndexedDB. Nothing leaves the device.
 
@@ -39,6 +46,16 @@ Open http://localhost:5173. To try it on an iPad on the same Wi-Fi, run `npm run
 | Delete | Delete the selection |
 | Page Up / Page Down | Previous / next page (arrow keys too when scrolling horizontally) |
 | Hold Space | Pan with the mouse |
+| K / G / V | Laser pointer / Tape / Hand |
+| R | Ruler |
+| M | Audio recordings |
+| \\ | Hide or show the toolbar |
+| Ctrl/Cmd + A | Select everything on the page |
+| Home / End | First / last page |
+| Alt + N | Add a page |
+| Ctrl/Cmd + P | Print |
+| Ctrl/Cmd + Shift + E | Export as PDF |
+| ? | All shortcuts |
 | Ctrl/Cmd + F | Find in this notebook (Enter / Shift + Enter for next / previous) |
 | Ctrl/Cmd + Z | Undo |
 | Ctrl/Cmd + Shift + Z, Ctrl + Y | Redo |
@@ -51,7 +68,7 @@ Open http://localhost:5173. To try it on an iPad on the same Wi-Fi, run `npm run
 3. ~~Lasso, shapes, text boxes, images, partial eraser, pen gestures~~
 4. ~~Pages, PDF import/annotation/export, print, backup, trash~~
 5. ~~Search and handwriting recognition~~
-6. Productivity (templates, stickers, elements, presentation mode, audio)
+6. ~~Productivity (library tools, study tools, audio, presenting, planner, dark theme, phone layout)~~
 7. Accounts, sync and sharing
 8. AI features
 9. Whiteboards and documents
@@ -76,3 +93,5 @@ Vite, React, TypeScript, [pdf.js](https://mozilla.github.io/pdf.js/) and [pdf-li
 - `src/views/Sidebar.tsx`, `src/views/Trash.tsx`: page sidebar and outline, trash
 - `src/lib/geometry.ts`: lasso, transforms, partial erase, shape recognition, scribble detection
 - `src/lib/ocr.ts`, `src/lib/search.ts`, `src/views/FindBar.tsx`: handwriting recognition, search and the find bar
+- `src/views/Extras.tsx`, `src/views/Widgets.tsx`: tape, sticky notes, ruler, zoom window, elements; time keeper, audio, flashcards, tabs
+- `src/lib/lock.ts`, `src/lib/fonts.ts`, `src/lib/planner.ts`, `src/lib/theme.ts`: notebook lock, custom fonts, planner generator, appearance
