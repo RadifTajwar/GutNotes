@@ -64,3 +64,4 @@ export const IconMic = I(<><rect x="9" y="3" width="6" height="11" rx="3" /><pat
 export const IconTimer = I(<><circle cx="12" cy="13" r="7.5" /><path d="M12 9v4l2.5 2M10 2.5h4" /></>)
 export const IconShare = I(<><circle cx="18" cy="5.5" r="2.5" /><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="18.5" r="2.5" /><path d="M8.2 10.8l7.6-4.1M8.2 13.2l7.6 4.1" /></>)
 export const IconComment = I(<path d="M4 5h16v11H9l-5 4z" />)
+export const IconSparkle = I(<><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></>)

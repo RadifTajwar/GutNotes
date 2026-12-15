@@ -29,6 +29,7 @@
     "idb": "^8.0.4",
     "jszip": "^3.10.2",
     "mammoth": "^1.13.1",
+    "mathjax-full": "^3.2.2",
     "nanoid": "^6.0.2",
     "nodemailer": "^10.6.7",
     "pdf-lib": "^1.17.1",

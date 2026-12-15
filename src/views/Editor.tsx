@@ -10,14 +10,14 @@ import {
 import { PAPER_COLORS, TEMPLATES } from '../lib/paper'
 import {
   PAGE_SIZES, PAGE_W, pageH, pageW, type ImageItem, type LinkItem, type OutlineEntry, type Notebook, type Page, type PaperColor, type PaperTemplate, type Point,
-  type Stroke, type TextBox, type Tool, type StickyNote, type TapeItem, type Flashcard,
+  type Stroke, type TextBox, type Tool, type StickyNote, type TapeItem, type Flashcard, type Recording,
 } from '../lib/types'
 import { PageView, type PageHandle } from './PageView'
 import { SelectionFrame, TextLayer } from './Overlays'
 import { DEFAULT_SETTINGS, PEN_COLORS, SIZES, Toolbar, type ToolSettings } from './Toolbar'
 import { Menu, Modal } from '../components/Modal'
 import { PaperPreview } from '../components/PaperPreview'
-import { IconBack, IconMinus, IconMore, IconPages, IconPlus, IconRedo, IconSearch, IconStylus, IconUndo, IconEye, IconPresent, IconMic, IconTimer, IconShare, IconComment } from '../components/Icons'
+import { IconBack, IconMinus, IconMore, IconPages, IconPlus, IconRedo, IconSearch, IconStylus, IconUndo, IconEye, IconPresent, IconMic, IconTimer, IconShare, IconComment, IconSparkle } from '../components/Icons'
 import { dropboxEnabled, googleDriveEnabled, saveToDropbox, saveToGoogleDrive } from '../lib/clouddrive'
 import { CommentPins, CommentPrompt, CommentsPanel, LiveCursors, LivePeers, ShareDialog, useComments } from './Sharing'
 import { useLive } from '../lib/live'
@@ -37,7 +37,10 @@ import { getOcrLang, needsOcr, ocrKey, OCR_LANGUAGES, recognizePage, recognizeSt
 import { Sidebar, type PageAction } from './Sidebar'
 import { download, exportPdf, pageToPng, printPages, safeName } from '../lib/export'
 import { copyPagesTo, pdfToPages } from '../lib/importers'
-import { saveFile } from '../lib/files'
+import { getFile, saveFile } from '../lib/files'
+import { AiPanel, SpellMarks, type AiTab, type SelectionSnapshot, type SpellMark } from './AiPanel'
+import { canvasToImage, markdownToPlain, transcribe } from '../lib/ai'
+import { textToPages } from '../lib/office'
 import { openPdfData } from '../lib/pdf'
 
 const MIN_ZOOM = 0.35
@@ -255,6 +258,9 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const [cardDraft, setCardDraft] = useState<Partial<Flashcard> | null>(null)
   const [studyOpen, setStudyOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [aiOpen, setAiOpen] = useState(false)
+  const [aiTab, setAiTab] = useState<AiTab>('ask')
+  const [spellMarks, setSpellMarks] = useState<Record<string, SpellMark[]>>({})
   /** A stylus button (S Pen, eraser end) turns the pen into an eraser for that stroke. */
   const stylusErase = useRef(false)
 
@@ -834,6 +840,40 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     const s = Math.min(2, 600 / Math.max(box.w, 1))
     const c = await renderPage({ ...page, id: 'card', w: box.w, h: box.h, pdf: undefined, bgFileId: undefined, links: [], tapes: [], stickies: [], ...clip }, s, { background: false })
     setCardDraft({ frontImg: c.toDataURL('image/png') })
+  }
+  /** The lasso selection as a picture plus its parts, for the AI. */
+  const selectionSnapshot = async (): Promise<SelectionSnapshot | null> => {
+    const sel = selRef.current
+    const page = sel && getPage(sel.pageId)
+    const box = sel && page && selectionBox(page, sel)
+    if (!sel || !page || !box) return null
+    const clip = takeSelection(page, sel)
+    const s = Math.min(3, 1200 / Math.max(box.w, box.h, 1))
+    const c = await renderPage({ ...page, id: 'sel', w: box.w, h: box.h, pdf: undefined, bgFileId: undefined, links: [], tapes: [], stickies: [], ...normalizeClip(clip, box) }, s, { background: false })
+    return { page, box, image: canvasToImage(c, 1200), texts: clip.texts, ink: clip.strokes }
+  }
+  const openAi = (t: AiTab) => {
+    setAiTab(t)
+    setAiOpen(true)
+    setCommentsOpen(false)
+  }
+  const transcribeRecording = async (r: Recording) => {
+    const nbNow = nbRef.current
+    if (!nbNow) return
+    setBusy('Transcribing… this can take a minute')
+    try {
+      const f = await getFile(r.fileId)
+      if (!f) throw new Error('The recording file is missing on this device.')
+      const res = await transcribe(f.data)
+      const body = `${markdownToPlain(res.summary)}\n\nTranscript\n\n${res.transcript}`
+      const newPages = await textToPages(`Meeting notes: ${r.name}`, body, nbNow.id)
+      await insertPages(pagesRef.current.length, newPages)
+      setBusy(null)
+      flash('Added meeting notes and the transcript at the end')
+    } catch (e) {
+      setBusy(null)
+      flash(e instanceof Error ? e.message : 'Transcription failed')
+    }
   }
   const saveCards = (cards: Flashcard[]) => nbRef.current && void saveNotebook({ ...nbRef.current, cards })
 
@@ -1883,10 +1923,13 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
           className={`icon-btn ${commentsOpen ? 'on' : ''}`}
           aria-label="Comments"
           title="Comments"
-          onClick={() => (setCommentsOpen((v) => !v), setPlacingComment(false))}
+          onClick={() => (setCommentsOpen((v) => !v), setPlacingComment(false), setAiOpen(false))}
         >
           <IconComment />
           {openComments > 0 && <span className="badge">{openComments}</span>}
+        </button>
+        <button className={`icon-btn ${aiOpen ? 'on' : ''}`} aria-label="AI assistant" title="AI: ask, summarize, quiz, mind map" onClick={() => (aiOpen ? setAiOpen(false) : openAi(selection ? 'selection' : 'ask'))}>
+          <IconSparkle />
         </button>
         <button className={`icon-btn ${findOpen ? 'on' : ''}`} aria-label="Find in notebook" title="Find (Ctrl/Cmd+F)" onClick={() => setFindOpen((v) => !v)}>
           <IconSearch />
@@ -2120,6 +2163,13 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                         }}
                       />
                     )}
+                    {spellMarks[p.id]?.length ? (
+                      <SpellMarks
+                        marks={spellMarks[p.id]}
+                        zoom={zoom}
+                        onDismiss={(mid) => setSpellMarks((m) => ({ ...m, [p.id]: m[p.id].filter((x) => x.id !== mid) }))}
+                      />
+                    ) : null}
                     {selBox && selection?.pageId === p.id && (
                       <SelectionFrame
                         box={selBox}
@@ -2131,6 +2181,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                         onLock={() => selectionAction('lock')}
                         onElement={() => selectionAction('element')}
                         onCard={() => void cardFromSelection()}
+                        onAi={() => openAi('selection')}
                         onToText={selPage?.strokes.some((s) => selection.strokes.has(s.id) && s.tool === 'pen' && !s.shape) ? () => void convertToText() : undefined}
                       />
                     )}
@@ -2151,6 +2202,25 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
               onClose={() => (setCommentsOpen(false), setPlacingComment(false))}
             />
           )}
+          {aiOpen && nb && (
+            <AiPanel
+              nb={nb}
+              pages={pages}
+              currentPage={currentPage}
+              tab={aiTab}
+              onTab={setAiTab}
+              hasSelection={!!selection}
+              snapshot={selectionSnapshot}
+              getPage={getPage}
+              commit={commit}
+              insertPages={insertPages}
+              saveCards={saveCards}
+              onStudy={() => setStudyOpen(true)}
+              onJump={scrollToPage}
+              onSpell={(pid, marks) => setSpellMarks((m) => ({ ...m, [pid]: marks }))}
+              onClose={() => setAiOpen(false)}
+            />
+          )}
           {timerOpen && <TimeKeeper onClose={() => setTimerOpen(false)} />}
           {audioOpen && (
             <AudioPanel
@@ -2161,6 +2231,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
               onStop={() => void stopRecording()}
               onDelete={(r) => nbRef.current && void saveNotebook({ ...nbRef.current, recordings: nbRef.current.recordings?.filter((x) => x.id !== r.id) })}
               onPlayback={setPlayback}
+              onTranscribe={(r) => void transcribeRecording(r)}
               seek={seek}
               onClose={() => setAudioOpen(false)}
             />

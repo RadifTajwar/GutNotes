@@ -139,6 +139,8 @@ export function AudioPanel(props: {
   onDelete: (r: Recording) => void
   onPlayback: (p: Playback | null) => void
   seek: { id: string; at: number } | null
+  /** Writes a transcript and meeting notes (AI). */
+  onTranscribe?: (r: Recording) => void
   onClose: () => void
 }) {
   const audio = useRef<HTMLAudioElement>(null)
@@ -205,6 +207,11 @@ export function AudioPanel(props: {
             <button className="rec-play" onClick={() => void open(r)} aria-label={`Play ${r.name}`}>▶</button>
             <span>{r.name}</span>
             <span className="muted">{fmt(r.duration)}</span>
+            {props.onTranscribe && (
+              <button className="chip rec-ai" title="Transcript and meeting notes (AI)" onClick={() => props.onTranscribe!(r)}>
+                Notes
+              </button>
+            )}
             <button className="ep-del" aria-label={`Delete ${r.name}`} onClick={() => props.onDelete(r)}>×</button>
           </div>
         ))}

@@ -43,6 +43,7 @@ This starts the app and the API together. Open http://localhost:5173. Locally no
 - **Cloud files and backups:** PDFs, templates, recordings and fonts are stored in the cloud so they open on every device and in shared links; the whole library is backed up daily (newest 7 kept) and any backup can be restored as copies.
 - **Import from anywhere:** Word (.docx) and PowerPoint (.pptx) files become notebooks of editable text and pictures; open files from Google Drive or Dropbox and save PDFs back to them; email files to your private GutNotes address and they appear as notebooks.
 - **Offline and installable:** a PWA that keeps working without a connection.
+- **AI assistant (✦ button)**, on Google Gemini's free tier: ask questions about a notebook, a page or a lasso selection with answers that link to the pages they come from; summaries added as pages; flashcard quizzes; mind maps drawn as editable pages; transcripts and meeting notes from recordings; handwriting spellcheck; handwritten math converted to typeset math or checked step by step; rewrite tools (shorter, longer, simpler, formal, friendly, list, fix grammar); restyle handwriting as neat text. Each user gets a daily allowance (`AI_DAILY_LIMIT`, default 100).
 
 ## Keyboard shortcuts
 
@@ -77,7 +78,7 @@ This starts the app and the API together. Open http://localhost:5173. Locally no
 5. ~~Search and handwriting recognition~~
 6. ~~Productivity (library tools, study tools, audio, presenting, planner, dark theme, phone layout)~~
 7. ~~Accounts, sync and sharing~~
-8. AI features
+8. ~~AI features (Gemini free tier)~~
 9. Whiteboards and documents
 
 ## Stack
@@ -135,6 +136,7 @@ Vite, React, TypeScript, [pdf.js](https://mozilla.github.io/pdf.js/) and [pdf-li
 5. **Vercel:** import the GitHub repo, then add these environment variables (see `.env.example`):
    `APP_ORIGIN` (your Vercel URL), `DATABASE_URL`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `AUTH_SECRET` (`openssl rand -base64 48`), `EMAIL_PROVIDER=smtp`, `EMAIL_FROM`, `SMTP_USER`, `SMTP_PASS`, and the `R2_*` values.
 6. Deploy. The build runs database migrations first (`npm run vercel-build`).
-7. Optional extras, each free: live collaboration (`realtime-worker/README.md`), email-in (`email-worker/README.md`), and Google Drive or Dropbox keys (`VITE_GOOGLE_CLIENT_ID`, `VITE_GOOGLE_API_KEY`, `VITE_DROPBOX_APP_KEY` in Vercel, then redeploy).
+7. **AI (free):** create a key at aistudio.google.com/apikey and add it as `GEMINI_API_KEY`. Without it the app works and the AI button explains that AI is off.
+8. Optional extras, each free: live collaboration (`realtime-worker/README.md`), email-in (`email-worker/README.md`), and Google Drive or Dropbox keys (`VITE_GOOGLE_CLIENT_ID`, `VITE_GOOGLE_API_KEY`, `VITE_DROPBOX_APP_KEY` in Vercel, then redeploy).
 
 Never put real secrets in the repository; they belong only in Vercel's environment variables.
