@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
-import type { Box } from '../lib/geometry'
+import { textRect, type Box } from '../lib/geometry'
+import { t as tr } from '../lib/i18n'
 import type { TextBox } from '../lib/types'
 import { FONT_CSS, fontCss } from '../lib/render'
 
@@ -54,6 +55,12 @@ export function TextLayer(props: {
           fontFamily: fontCss(t.font),
           pointerEvents: props.interactive ? 'auto' : 'none',
           visibility: props.hiddenIds?.has(t.id) ? 'hidden' : undefined,
+          ...(t.rot
+            ? {
+                transform: `rotate(${t.rot}deg)`,
+                transformOrigin: `${(t.w * props.zoom) / 2}px ${(textRect(t).h * props.zoom) / 2}px`,
+              }
+            : {}),
         }
         if (t.id === props.editingId)
           return (
@@ -133,6 +140,8 @@ export function SelectionFrame(props: {
   onElement?: () => void
   onCard?: () => void
   onAi?: () => void
+  /** Shown when the selection is a single picture. */
+  onCrop?: () => void
 }) {
   const { box, zoom } = props
   const pad = 6
@@ -147,6 +156,9 @@ export function SelectionFrame(props: {
       {(['nw', 'ne', 'sw', 'se'] as const).map((h) => (
         <span key={h} className={`handle ${h}`} data-handle={h} />
       ))}
+      <span className="handle rot" data-handle="rot" title={tr('Drag to rotate (hold Shift for 15° steps)')} aria-label={tr('Rotate')}>
+        ↻
+      </span>
       <div className="sel-bar" onPointerDown={(e) => e.stopPropagation()}>
         {props.colors.map((c) => (
           <button key={c} className="color" style={{ background: c }} aria-label={`Recolor ${c}`} onClick={() => props.onColor(c)} />
@@ -160,6 +172,7 @@ export function SelectionFrame(props: {
         <button onClick={props.onLink}>Link</button>
         {props.onAi && <button className="ai-btn" onClick={props.onAi} title="Ask AI, convert math, rewrite">✦ AI</button>}
         {props.onToText && <button onClick={props.onToText}>To text</button>}
+        {props.onCrop && <button onClick={props.onCrop}>{tr('Crop')}</button>}
         {props.onElement && <button onClick={props.onElement} title="Save as a reusable element">Element</button>}
         {props.onCard && <button onClick={props.onCard} title="Make a flashcard from this">Flashcard</button>}
         {props.onLock && <button onClick={props.onLock} title="Lock so it can't be moved or erased">Lock</button>}

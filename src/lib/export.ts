@@ -42,7 +42,17 @@ async function drawPageContent(doc: PDFDocument, out: PDFPage, page: Page, fonts
   const box = out.getCropBox()
   const X0 = box.x
   const H = box.y + box.height
+  // Rotated or cropped pictures and rotated text are drawn as a picture layer.
+  const fancyImages = (page.images ?? []).filter((im) => im.rot || im.crop)
+  const turnedTexts = (page.texts ?? []).filter((t) => t.rot)
+  const layer = async (p: Page) => {
+    const c = await renderPage(p, 2, { background: false })
+    const img = await doc.embedPng(await canvasBytes(c, 'image/png'))
+    out.drawImage(img, { x: X0, y: box.y, width: box.width, height: box.height })
+  }
+  if (fancyImages.length) await layer({ ...page, strokes: [], stickies: [], texts: [], images: fancyImages })
   for (const im of page.images ?? []) {
+    if (im.rot || im.crop) continue
     const bytes = await fetch(im.src).then((r) => r.arrayBuffer())
     const img = im.src.startsWith('data:image/png') ? await doc.embedPng(bytes) : await doc.embedJpg(bytes)
     out.drawImage(img, { x: X0 + im.x * PT, y: H - (im.y + im.h) * PT, width: im.w * PT, height: im.h * PT })
@@ -61,7 +71,9 @@ async function drawPageContent(doc: PDFDocument, out: PDFPage, page: Page, fonts
       out.drawSvgPath(path, { ...common, borderColor: color, borderWidth: s.size, borderOpacity: alpha, borderLineCap: 1 })
     } else out.drawSvgPath(path, { ...common, color, opacity: hl ? HIGHLIGHT_ALPHA : alpha })
   }
+  if (turnedTexts.length) await layer({ ...page, strokes: [], stickies: [], images: [], texts: turnedTexts })
   for (const t of page.texts ?? []) {
+    if (t.rot) continue
     const font = fonts[t.font]
     const { color } = hex(t.color)
     const lh = t.size * 1.35

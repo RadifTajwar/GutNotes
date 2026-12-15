@@ -148,7 +148,16 @@ export function loadImage(src: string): Promise<HTMLImageElement> {
 }
 export function drawImageItem(ctx: CanvasRenderingContext2D, it: ImageItem) {
   const img = getImage(it.src)
-  if (img) ctx.drawImage(img, it.x, it.y, it.w, it.h)
+  if (!img) return
+  ctx.save()
+  ctx.translate(it.x + it.w / 2, it.y + it.h / 2)
+  if (it.rot) ctx.rotate((it.rot * Math.PI) / 180)
+  if (it.crop) {
+    const W = img.naturalWidth || img.width
+    const H = img.naturalHeight || img.height
+    ctx.drawImage(img, it.crop.x * W, it.crop.y * H, it.crop.w * W, it.crop.h * H, -it.w / 2, -it.h / 2, it.w, it.h)
+  } else ctx.drawImage(img, -it.w / 2, -it.h / 2, it.w, it.h)
+  ctx.restore()
 }
 
 function distToSegment(px: number, py: number, a: Point, b: Point) {

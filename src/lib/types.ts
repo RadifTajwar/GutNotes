@@ -58,6 +58,8 @@ export interface TextBox {
   size: number
   font: FontId
   layer?: string
+  /** Turn in degrees clockwise about the box's centre. */
+  rot?: number
 }
 
 export interface ImageItem {
@@ -70,6 +72,10 @@ export interface ImageItem {
   src: string
   locked?: boolean
   layer?: string
+  /** Turn in degrees clockwise about the image's centre. */
+  rot?: number
+  /** Part of the source image shown, as fractions of its width and height (cropping). */
+  crop?: { x: number; y: number; w: number; h: number }
 }
 
 /** A strip of tape that hides what's under it until tapped (a study aid). */
