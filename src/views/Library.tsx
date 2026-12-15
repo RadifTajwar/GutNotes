@@ -1,0 +1,426 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import * as store from '../lib/db'
+import { go } from '../lib/router'
+import type { Folder, Notebook, PaperColor, PaperTemplate } from '../lib/types'
+import { PAPER_COLORS, TEMPLATES } from '../lib/paper'
+import { Menu, Modal } from '../components/Modal'
+import { PaperPreview } from '../components/PaperPreview'
+import { IconFolder, IconMore, IconPlus, IconSearch, Logo } from '../components/Icons'
+
+export const COVERS = ['#1f6f62', '#2f4b7c', '#b4543a', '#d9a441', '#6b4f8a', '#3d7d3a', '#c45a7a', '#4a4f57']
+
+type Dialog =
+  | { kind: 'newNotebook' }
+  | { kind: 'newFolder' }
+  | { kind: 'rename'; target: { type: 'folder'; item: Folder } | { type: 'notebook'; item: Notebook } }
+  | { kind: 'move'; item: Notebook | Folder; type: 'folder' | 'notebook' }
+  | { kind: 'delete'; item: Notebook | Folder; type: 'folder' | 'notebook' }
+  | null
+
+function useLibraryData() {
+  const [folders, setFolders] = useState<Folder[]>([])
+  const [notebooks, setNotebooks] = useState<Notebook[]>([])
+  const [loaded, setLoaded] = useState(false)
+  const load = useCallback(async () => {
+    const [f, n] = await Promise.all([store.listFolders(), store.listNotebooks()])
+    setFolders(f)
+    setNotebooks(n)
+    setLoaded(true)
+  }, [])
+  useEffect(() => {
+    load()
+    return store.onDbChange(load)
+  }, [load])
+  return { folders, notebooks, loaded }
+}
+
+export function Library({ folderId }: { folderId: string | null }) {
+  const { folders, notebooks, loaded } = useLibraryData()
+  const [query, setQuery] = useState('')
+  const [dialog, setDialog] = useState<Dialog>(null)
+  const [menuFor, setMenuFor] = useState<string | null>(null)
+  const [newMenu, setNewMenu] = useState(false)
+
+  const folderById = useMemo(() => new Map(folders.map((f) => [f.id, f])), [folders])
+  const current = folderId ? folderById.get(folderId) ?? null : null
+
+  const crumbs: Folder[] = []
+  for (let f = current; f; f = f.parentId ? folderById.get(f.parentId) ?? null : null) crumbs.unshift(f)
+
+  const q = query.trim().toLowerCase()
+  const shownFolders = q
+    ? folders.filter((f) => f.name.toLowerCase().includes(q))
+    : folders.filter((f) => f.parentId === folderId)
+  const shownNotebooks = (q
+    ? notebooks.filter((n) => n.title.toLowerCase().includes(q))
+    : notebooks.filter((n) => n.folderId === folderId)
+  ).sort((a, b) => b.updatedAt - a.updatedAt)
+
+  const empty = loaded && shownFolders.length === 0 && shownNotebooks.length === 0
+
+  return (
+    <div className="library">
+      <header className="lib-header">
+        <div className="brand" onClick={() => go.library()}>
+          <Logo />
+          <span>GutNotes</span>
+        </div>
+        <label className="search">
+          <IconSearch width={18} height={18} />
+          <input placeholder="Search notebooks" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+        <div className="new-wrap">
+          <button className="btn primary" onClick={() => setNewMenu((v) => !v)}>
+            <IconPlus width={18} height={18} /> New
+          </button>
+          {newMenu && (
+            <Menu
+              onClose={() => setNewMenu(false)}
+              items={[
+                { label: 'Notebook', onSelect: () => setDialog({ kind: 'newNotebook' }) },
+                { label: 'Folder', onSelect: () => setDialog({ kind: 'newFolder' }) },
+              ]}
+            />
+          )}
+        </div>
+      </header>
+
+      <nav className="crumbs">
+        <button onClick={() => go.library()} className={!current ? 'current' : ''}>
+          Library
+        </button>
+        {crumbs.map((f) => (
+          <span key={f.id}>
+            <span className="sep">/</span>
+            <button onClick={() => go.library(f.id)} className={f.id === folderId ? 'current' : ''}>
+              {f.name}
+            </button>
+          </span>
+        ))}
+        {q && <span className="sep">· results for “{query.trim()}”</span>}
+      </nav>
+
+      {empty && (
+        <div className="empty">
+          <p>{q ? 'Nothing matches that search.' : 'No notebooks here yet.'}</p>
+          {!q && (
+            <button className="btn primary" onClick={() => setDialog({ kind: 'newNotebook' })}>
+              Create a notebook
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="grid">
+        {shownFolders.map((f) => (
+          <div key={f.id} className="card">
+            <button className="folder-tile" onClick={() => go.library(f.id)}>
+              <IconFolder width={64} height={64} strokeWidth={1.2} />
+            </button>
+            <div className="card-meta">
+              <span className="card-title">{f.name}</span>
+              <CardMenu
+                open={menuFor === f.id}
+                setOpen={(o) => setMenuFor(o ? f.id : null)}
+                items={[
+                  { label: 'Rename', onSelect: () => setDialog({ kind: 'rename', target: { type: 'folder', item: f } }) },
+                  { label: 'Move to…', onSelect: () => setDialog({ kind: 'move', item: f, type: 'folder' }) },
+                  { label: 'Delete', danger: true, onSelect: () => setDialog({ kind: 'delete', item: f, type: 'folder' }) },
+                ]}
+              />
+            </div>
+          </div>
+        ))}
+        {shownNotebooks.map((n) => (
+          <div key={n.id} className="card">
+            <button className="cover" style={{ background: n.cover }} onClick={() => go.notebook(n.id)}>
+              <span className="cover-label">{n.title}</span>
+            </button>
+            <div className="card-meta">
+              <div>
+                <span className="card-title">{n.title}</span>
+                <span className="card-sub">
+                  {n.pageIds.length} {n.pageIds.length === 1 ? 'page' : 'pages'} · {formatDate(n.updatedAt)}
+                </span>
+              </div>
+              <CardMenu
+                open={menuFor === n.id}
+                setOpen={(o) => setMenuFor(o ? n.id : null)}
+                items={[
+                  { label: 'Rename', onSelect: () => setDialog({ kind: 'rename', target: { type: 'notebook', item: n } }) },
+                  { label: 'Duplicate', onSelect: () => store.duplicateNotebook(n.id) },
+                  { label: 'Move to…', onSelect: () => setDialog({ kind: 'move', item: n, type: 'notebook' }) },
+                  { label: 'Delete', danger: true, onSelect: () => setDialog({ kind: 'delete', item: n, type: 'notebook' }) },
+                ]}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {dialog?.kind === 'newNotebook' && (
+        <NewNotebookDialog
+          onClose={() => setDialog(null)}
+          onCreate={async (o) => {
+            const nb = await store.createNotebook({ ...o, folderId })
+            setDialog(null)
+            go.notebook(nb.id)
+          }}
+        />
+      )}
+      {dialog?.kind === 'newFolder' && (
+        <TextDialog
+          title="New folder"
+          initial=""
+          action="Create"
+          onClose={() => setDialog(null)}
+          onSubmit={async (name) => {
+            await store.createFolder(name, folderId)
+            setDialog(null)
+          }}
+        />
+      )}
+      {dialog?.kind === 'rename' && (
+        <TextDialog
+          title="Rename"
+          initial={dialog.target.type === 'folder' ? dialog.target.item.name : dialog.target.item.title}
+          action="Save"
+          onClose={() => setDialog(null)}
+          onSubmit={async (name) => {
+            const t = dialog.target
+            if (t.type === 'folder') await store.updateFolder({ ...t.item, name })
+            else await store.updateNotebook({ ...t.item, title: name })
+            setDialog(null)
+          }}
+        />
+      )}
+      {dialog?.kind === 'move' && (
+        <MoveDialog
+          folders={folders}
+          moving={dialog.type === 'folder' ? (dialog.item as Folder) : null}
+          onClose={() => setDialog(null)}
+          onMove={async (target) => {
+            if (dialog.type === 'folder') await store.updateFolder({ ...(dialog.item as Folder), parentId: target })
+            else await store.updateNotebook({ ...(dialog.item as Notebook), folderId: target }, false)
+            setDialog(null)
+          }}
+        />
+      )}
+      {dialog?.kind === 'delete' && (
+        <Modal
+          title={dialog.type === 'folder' ? 'Delete folder?' : 'Delete notebook?'}
+          onClose={() => setDialog(null)}
+          footer={
+            <>
+              <button className="btn" onClick={() => setDialog(null)}>
+                Cancel
+              </button>
+              <button
+                className="btn danger"
+                onClick={async () => {
+                  if (dialog.type === 'folder') await store.deleteFolder(dialog.item.id)
+                  else await store.deleteNotebook(dialog.item.id)
+                  setDialog(null)
+                }}
+              >
+                Delete
+              </button>
+            </>
+          }
+        >
+          <p>
+            {dialog.type === 'folder'
+              ? `“${(dialog.item as Folder).name}” and everything inside it will be deleted.`
+              : `“${(dialog.item as Notebook).title}” and all its pages will be deleted.`}{' '}
+            This can't be undone.
+          </p>
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+function CardMenu(props: {
+  open: boolean
+  setOpen: (o: boolean) => void
+  items: { label: string; danger?: boolean; onSelect: () => void }[]
+}) {
+  return (
+    <div className="card-menu">
+      <button className="icon-btn" aria-label="More" onClick={() => props.setOpen(!props.open)}>
+        <IconMore />
+      </button>
+      {props.open && <Menu items={props.items} onClose={() => props.setOpen(false)} />}
+    </div>
+  )
+}
+
+function formatDate(t: number) {
+  const d = new Date(t)
+  const now = new Date()
+  if (d.toDateString() === now.toDateString())
+    return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+function TextDialog(props: {
+  title: string
+  initial: string
+  action: string
+  onClose: () => void
+  onSubmit: (v: string) => void
+}) {
+  const [v, setV] = useState(props.initial)
+  const ok = v.trim().length > 0
+  return (
+    <Modal
+      title={props.title}
+      onClose={props.onClose}
+      footer={
+        <>
+          <button className="btn" onClick={props.onClose}>
+            Cancel
+          </button>
+          <button className="btn primary" disabled={!ok} onClick={() => props.onSubmit(v.trim())}>
+            {props.action}
+          </button>
+        </>
+      }
+    >
+      <input
+        className="text-input"
+        autoFocus
+        value={v}
+        onChange={(e) => setV(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && ok && props.onSubmit(v.trim())}
+      />
+    </Modal>
+  )
+}
+
+function NewNotebookDialog(props: {
+  onClose: () => void
+  onCreate: (o: { title: string; cover: string; template: PaperTemplate; paperColor: PaperColor }) => void
+}) {
+  const [title, setTitle] = useState('Untitled notebook')
+  const [cover, setCover] = useState(COVERS[0])
+  const [template, setTemplate] = useState<PaperTemplate>('lined')
+  const [paperColor, setPaperColor] = useState<PaperColor>('white')
+  const submit = () => title.trim() && props.onCreate({ title: title.trim(), cover, template, paperColor })
+  return (
+    <Modal
+      title="New notebook"
+      onClose={props.onClose}
+      footer={
+        <>
+          <button className="btn" onClick={props.onClose}>
+            Cancel
+          </button>
+          <button className="btn primary" disabled={!title.trim()} onClick={submit}>
+            Create
+          </button>
+        </>
+      }
+    >
+      <label className="field">
+        <span>Title</span>
+        <input
+          className="text-input"
+          autoFocus
+          value={title}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => setTitle(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && submit()}
+        />
+      </label>
+      <div className="field">
+        <span>Cover</span>
+        <div className="swatches">
+          {COVERS.map((c) => (
+            <button
+              key={c}
+              aria-label={`Cover ${c}`}
+              className={`swatch ${c === cover ? 'on' : ''}`}
+              style={{ background: c }}
+              onClick={() => setCover(c)}
+            />
+          ))}
+        </div>
+      </div>
+      <div className="field">
+        <span>Paper</span>
+        <div className="paper-options">
+          {TEMPLATES.map((t) => (
+            <button
+              key={t.id}
+              className={`paper-option ${t.id === template ? 'on' : ''}`}
+              onClick={() => setTemplate(t.id)}
+            >
+              <PaperPreview template={t.id} color={paperColor} width={64} />
+              <span>{t.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="field">
+        <span>Paper color</span>
+        <div className="seg">
+          {(Object.keys(PAPER_COLORS) as PaperColor[]).map((c) => (
+            <button key={c} className={c === paperColor ? 'on' : ''} onClick={() => setPaperColor(c)}>
+              {PAPER_COLORS[c].label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+function MoveDialog(props: {
+  folders: Folder[]
+  moving: Folder | null
+  onClose: () => void
+  onMove: (target: string | null) => void
+}) {
+  // A folder can't move into itself or its descendants.
+  const blocked = new Set<string>()
+  if (props.moving) {
+    blocked.add(props.moving.id)
+    let grew = true
+    while (grew) {
+      grew = false
+      for (const f of props.folders)
+        if (f.parentId && blocked.has(f.parentId) && !blocked.has(f.id)) {
+          blocked.add(f.id)
+          grew = true
+        }
+    }
+  }
+  const byParent = new Map<string | null, Folder[]>()
+  for (const f of props.folders) {
+    const arr = byParent.get(f.parentId) ?? []
+    arr.push(f)
+    byParent.set(f.parentId, arr)
+  }
+  const rows: { f: Folder; depth: number }[] = []
+  const walk = (pid: string | null, depth: number) => {
+    for (const f of (byParent.get(pid) ?? []).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (blocked.has(f.id)) continue
+      rows.push({ f, depth })
+      walk(f.id, depth + 1)
+    }
+  }
+  walk(null, 0)
+  return (
+    <Modal title="Move to" onClose={props.onClose}>
+      <div className="move-list">
+        <button onClick={() => props.onMove(null)}>Library (top level)</button>
+        {rows.map(({ f, depth }) => (
+          <button key={f.id} style={{ paddingLeft: 16 + depth * 18 }} onClick={() => props.onMove(f.id)}>
+            <IconFolder width={16} height={16} /> {f.name}
+          </button>
+        ))}
+      </div>
+    </Modal>
+  )
+}
