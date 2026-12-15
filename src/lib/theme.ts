@@ -11,8 +11,11 @@ export function applyTheme(t: Theme = getTheme()) {
 export function setTheme(t: Theme) {
   localStorage.setItem(KEY, t)
   applyTheme(t)
+  window.dispatchEvent(new Event('gutnotes:theme'))
 }
-/** Cycles System → Light → Dark. */
-export const nextTheme = () => setTheme(({ system: 'light', light: 'dark', dark: 'system' } as const)[getTheme()])
-export const themeLabel = () => ({ system: 'Appearance: match system', light: 'Appearance: light', dark: 'Appearance: dark' })[getTheme()]
-media.addEventListener('change', () => applyTheme())
+/** Whether the page is showing the dark theme right now. */
+export const isDark = () => document.documentElement.dataset.theme === 'dark'
+media.addEventListener('change', () => {
+  applyTheme()
+  window.dispatchEvent(new Event('gutnotes:theme'))
+})

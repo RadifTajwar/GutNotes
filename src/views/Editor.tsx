@@ -25,7 +25,7 @@ import { useLive } from '../lib/live'
 import { onPushed, syncNow } from '../lib/sync'
 import { AudioPanel, CardEditor, Recorder, StudyDialog, TabStrip, TimeKeeper, readPosition, savePosition, type Playback } from './Widgets'
 import { renderPage } from '../lib/render'
-import { nextTheme, themeLabel } from '../lib/theme'
+import { ThemeSwitch } from '../components/ThemeSwitch'
 import { FindBar } from './FindBar'
 import {
   ElementsPanel, nearRuler, normalizeClip, saveElement, snapToRuler, StickyLayer, STICKY_COLORS, TapeLayer, Ruler, ZoomWindow,
@@ -2352,6 +2352,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         <button className={`icon-btn ${findOpen ? 'on' : ''}`} aria-label={tr('Find in notebook')} title={tr('Find (Ctrl/Cmd+F)')} onClick={() => setFindOpen((v) => !v)}>
           <IconSearch />
         </button>
+        <ThemeSwitch />
         <LivePeers live={live} />
         <span className="page-count">{nb?.kind === 'whiteboard' ? tr('Whiteboard') : pages.length ? `${currentPage + 1} / ${pages.length}` : ''}</span>
         <div className="new-wrap">
@@ -2388,7 +2389,6 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                   label: `Handwriting recognition: ${OCR_LANGUAGES.find((l) => l.id === ocrLang)?.label ?? ocrLang}…`,
                   onSelect: () => setLangDialog(true),
                 },
-                { label: themeLabel(), onSelect: nextTheme },
                 { label: 'Keyboard shortcuts (?)', onSelect: () => setHelpOpen(true) },
                 { label: 'Export as PDF', onSelect: () => void runExport('pdf') },
                 ...(googleDriveEnabled ? [{ label: 'Save PDF to Google Drive', onSelect: () => void saveToCloud('google') }] : []),

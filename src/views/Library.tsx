@@ -14,7 +14,7 @@ import { checkLock, makeLock, markUnlocked } from '../lib/lock'
 import { PasswordDialog } from '../components/PasswordDialog'
 import { download } from '../lib/export'
 import { createPlanner } from '../lib/planner'
-import { nextTheme, themeLabel } from '../lib/theme'
+import { ThemeSwitch } from '../components/ThemeSwitch'
 import { searchAll, type NotebookResult } from '../lib/search'
 import { getOcrLang, setOcrLang } from '../lib/ocr'
 import { FIND_KEY, LanguageDialog } from './Editor'
@@ -257,6 +257,7 @@ export function Library({ folderId }: { folderId: string | null }) {
         </label>
         <button className="btn" onClick={() => void quickNote()} title={tr('Start a QuickNote you can file later')}>
           <IconBolt width={18} height={18} /> {tr('Quick note')}</button>
+        <ThemeSwitch />
         <button className="icon-btn" aria-label={tr('Trash')} title={tr('Trash')} onClick={() => go.trash()}>
           <IconTrash />
         </button>
@@ -299,7 +300,6 @@ export function Library({ folderId }: { folderId: string | null }) {
                 ...(auth.status === 'signedIn' ? [{ label: 'Cloud backups…', onSelect: () => setCloudOpen(true) }] : []),
                 { label: 'Handwriting recognition…', onSelect: () => setDialog({ kind: 'language' }) },
                 { label: 'Language…', onSelect: () => setLangOpen(true) },
-                { label: themeLabel(), onSelect: nextTheme },
               ]}
             />
           )}

@@ -85,6 +85,10 @@ input { font: inherit; color: inherit; }
 .menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 9px 12px; border-radius: 8px; font-size: 14px; }
 .menu button:hover { background: var(--bg); }
 .menu button.danger { color: var(--danger); }
+.theme-menu { min-width: 180px; }
+.theme-menu button { display: flex; align-items: center; gap: 10px; }
+.theme-menu button.on { color: var(--accent); font-weight: 600; }
+.theme-menu .check { margin-left: auto; }
 
 /* ---------- modal ---------- */
 .modal-backdrop { position: fixed; inset: 0; z-index: 50; background: rgba(20, 22, 26, 0.35); display: grid; place-items: center; padding: 16px; }
