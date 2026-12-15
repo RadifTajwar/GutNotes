@@ -581,3 +581,14 @@ textarea.text-input { width: 100%; resize: vertical; font: inherit; }
 
 .link-dot { position: absolute; z-index: 12; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 2px solid var(--accent); background: var(--surface); color: var(--accent); font-weight: 800; font-size: 14px; line-height: 16px; padding: 0; box-shadow: var(--shadow); }
 .link-dot:hover { background: var(--accent); color: #fff; }
+.layer-list { display: flex; flex-direction: column; gap: 4px; }
+.layer-row { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 8px; }
+.layer-row.on { background: var(--accent-soft); }
+.layer-row .ep-del { position: static; }
+.layer-eye { width: 26px; height: 26px; border: 0; background: none; color: var(--accent); font-size: 14px; }
+.layer-name { flex: 1; min-width: 0; border: 1px solid transparent; background: none; border-radius: 6px; padding: 3px 6px; font: inherit; color: var(--text); }
+.layer-name:focus { border-color: var(--line); background: var(--bg); }
+.layer-confirm { font-size: 13px; background: #fdecea; color: #9b2c22; padding: 8px 10px; border-radius: 8px; display: grid; gap: 6px; }
+.layers-panel { width: 340px; top: 124px; overflow: hidden; }
+.layers-panel .row { display: flex; flex-wrap: wrap; gap: 6px; }
+.layer-name { width: 0; }

@@ -29,6 +29,14 @@ export interface Stroke {
   t?: number
   /** A connector: a line or arrow whose ends stay attached to these objects. */
   link?: { from?: string; to?: string; arrow?: boolean }
+  /** Layer id; missing means the base layer. */
+  layer?: string
+}
+
+export interface Layer {
+  id: string
+  name: string
+  hidden?: boolean
 }
 
 export type FontId = 'sans' | 'serif' | 'mono' | 'hand' | `custom:${string}`
@@ -49,6 +57,7 @@ export interface TextBox {
   color: string
   size: number
   font: FontId
+  layer?: string
 }
 
 export interface ImageItem {
@@ -60,6 +69,7 @@ export interface ImageItem {
   /** data: URL of the image. */
   src: string
   locked?: boolean
+  layer?: string
 }
 
 /** A strip of tape that hides what's under it until tapped (a study aid). */
@@ -164,6 +174,12 @@ export interface Notebook {
   cards?: Flashcard[]
   /** Missing means an ordinary paged notebook. */
   kind?: 'whiteboard' | 'document'
+  /** Extra layers above the base layer, bottom to top. */
+  layers?: Layer[]
+  /** Name of the base layer, when renamed. */
+  baseLayerName?: string
+  /** The base layer is hidden. */
+  baseHidden?: boolean
   /** Body of a text document (sanitised HTML). */
   doc?: { html: string }
 }

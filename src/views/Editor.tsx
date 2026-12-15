@@ -39,6 +39,8 @@ import { download, exportPdf, pageToPng, printPages, safeName } from '../lib/exp
 import { copyPagesTo, pdfToPages } from '../lib/importers'
 import { getFile, saveFile } from '../lib/files'
 import { attachAt, pruneLinks, routeConnectors, snapMove } from '../lib/diagram'
+import { hiddenLayers, isHidden, layerOrder, layerView, tagNew } from '../lib/layers'
+import { LayersPanel } from './LayersPanel'
 import { AiPanel, SpellMarks, type AiTab, type SelectionSnapshot, type SpellMark } from './AiPanel'
 import { canvasToImage, markdownToPlain, transcribe } from '../lib/ai'
 import { textToPages } from '../lib/office'
@@ -273,6 +275,11 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const [studyOpen, setStudyOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
+  const [layersOpen, setLayersOpen] = useState(false)
+  const [activeLayer, setActiveLayer] = useState('')
+  const activeLayerRef = useRef('')
+  activeLayerRef.current = activeLayer
+  const hiddenRef = useRef<Set<string>>(new Set())
   const [aiTab, setAiTab] = useState<AiTab>('ask')
   const [spellMarks, setSpellMarks] = useState<Record<string, SpellMark[]>>({})
   /** A stylus button (S Pen, eraser end) turns the pen into an eraser for that stroke. */
@@ -441,7 +448,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     (next: Page, before?: Page) => {
       const prev = before ?? getPage(next.id)
       if (!prev) return
-      const routed = routeConnectors(pruneLinks(next))
+      const routed = routeConnectors(pruneLinks(tagNew(prev, next, activeLayerRef.current)))
       const grown = nbRef.current?.kind === 'whiteboard' ? growBoard(routed) : routed
       putPage(grown)
       pushAction([{ pageId: next.id, before: prev, after: grown }])
@@ -711,7 +718,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     const tapes = page.tapes?.filter((t) => !(px > t.x - r && px < t.x + t.w + r && py > t.y - r && py < t.y + t.h + r))
     if (tapes && tapes.length !== page.tapes?.length) changed = true
     for (const s of page.strokes) {
-      if (s.locked || (settings.eraseHighlighterOnly && s.tool !== 'highlighter')) {
+      if (s.locked || isHidden(s, hiddenRef.current) || (settings.eraseHighlighterOnly && s.tool !== 'highlighter')) {
         strokes.push(s)
         continue
       }
@@ -734,17 +741,18 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     const page = getPage(pid)
     if (!page || path.length < 3) return null
     const sel = emptySel(pid)
+    const hid = hiddenRef.current
     for (const s of page.strokes) {
-      if (s.locked) continue
+      if (s.locked || isHidden(s, hid)) continue
       const inside = s.points.filter(([x, y]) => pointInPolygon(x, y, path)).length
       if (inside / s.points.length >= 0.5) sel.strokes.add(s.id)
     }
     for (const t of page.texts ?? []) {
       const b = textBox(t)
-      if (pointInPolygon(b.x + b.w / 2, b.y + b.h / 2, path)) sel.texts.add(t.id)
+      if (!isHidden(t, hid) && pointInPolygon(b.x + b.w / 2, b.y + b.h / 2, path)) sel.texts.add(t.id)
     }
     for (const im of page.images ?? []) {
-      if (im.locked) continue
+      if (im.locked || isHidden(im, hid)) continue
       if (pointInPolygon(im.x + im.w / 2, im.y + im.h / 2, path)) sel.images.add(im.id)
     }
     return selCount(sel) ? sel : null
@@ -912,6 +920,24 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     const next = emptySel(page.id)
     next.strokes.add(copy.id)
     setSelection(next)
+  }
+  /** Removes a layer and everything on it, as one undoable step for the page content. */
+  const deleteLayer = (id: string) => {
+    const n = nbRef.current
+    if (!n || !id) return
+    const changes = pagesRef.current
+      .map((p) => {
+        const strokes = p.strokes.filter((s) => s.layer !== id)
+        const texts = p.texts?.filter((t) => t.layer !== id)
+        const images = p.images?.filter((i) => i.layer !== id)
+        if (strokes.length === p.strokes.length && texts?.length === p.texts?.length && images?.length === p.images?.length) return null
+        return { pageId: p.id, before: p, after: { ...p, strokes, texts, images } }
+      })
+      .filter((c): c is NonNullable<typeof c> => !!c)
+    for (const c of changes) putPage(c.after)
+    pushAction(changes)
+    if (activeLayerRef.current === id) setActiveLayer('')
+    void saveNotebook({ ...n, layers: (n.layers ?? []).filter((l) => l.id !== id) })
   }
   const saveCards = (cards: Flashcard[]) => nbRef.current && void saveNotebook({ ...nbRef.current, cards })
 
@@ -1844,8 +1870,11 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     const title = nbRef.current?.title ?? 'Notebook'
     setBusy(kind === 'pdf' ? 'Making PDF…' : kind === 'print' ? 'Preparing to print…' : 'Saving image…')
     try {
-      if (kind === 'pdf') download(await exportPdf(title, pagesRef.current), `${safeName(title)}.pdf`)
-      else if (kind === 'print') await printPages(pagesRef.current)
+      // Hidden layers are left out, so hiding layers is how you export chosen ones.
+      const order = layerOrder(nbRef.current)
+      const visible = pagesRef.current.map((p) => layerView(p, hiddenRef.current, order))
+      if (kind === 'pdf') download(await exportPdf(title, visible), `${safeName(title)}.pdf`)
+      else if (kind === 'print') await printPages(visible)
       else return pageAction(currentPageRef.current, 'exportImage')
     } finally {
       setBusy(null)
@@ -1909,6 +1938,9 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     )
 
   const cur = pages[currentPage]
+  const hidden = hiddenLayers(nb)
+  const order = layerOrder(nb)
+  hiddenRef.current = hidden
   const selPage = selection ? pages.find((p) => p.id === selection.pageId) : undefined
   const selBox = selection && selPage ? selectionBox(selPage, selection) : null
   const dragging = gesture.current?.kind === 'move' || gesture.current?.kind === 'scale'
@@ -2023,6 +2055,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                       { label: 'Insert PDF pages…', onSelect: () => pdfInput.current?.click() },
                     ]),
                 { label: 'Paper, size and template…', onSelect: () => setTemplateDialog(true) },
+                { label: nb?.layers?.length ? `Layers (${nb.layers.length + 1})…` : 'Layers…', onSelect: () => setLayersOpen(true) },
                 ...(readClip() ? [{ label: 'Paste', onSelect: () => pasteClip(readClip()!) }] : []),
                 { label: 'New flashcard…', onSelect: () => setCardDraft({}) },
                 ...(nb?.cards?.length ? [{ label: `Study flashcards (${nb.cards.length})`, onSelect: () => setStudyOpen(true) }] : []),
@@ -2159,10 +2192,10 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
             {zoom > 0 && (
               <div className="stack" ref={stackRef} style={horizontal ? { gap: PAGE_GAP * zoom } : { width: maxW * zoom, gap: PAGE_GAP * zoom }}>
                 {pages.map((p, i) => (
-                  <PageView key={p.id} page={playback ? replayPage(p, playback) : p} zoom={zoom} index={i} register={register}>
+                  <PageView key={p.id} page={layerView(playback ? replayPage(p, playback) : p, hidden, order)} zoom={zoom} index={i} register={register}>
                     {p.texts?.length ? (
                       <TextLayer
-                        texts={p.texts}
+                        texts={hidden.size ? p.texts.filter((x) => !isHidden(x, hidden)) : p.texts}
                         zoom={zoom}
                         interactive={tool === 'text'}
                         editingId={editingText?.pageId === p.id ? editingText.id : null}
@@ -2252,10 +2285,10 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                           <button
                             key={d}
                             className="link-dot"
-                            aria-label={`Add a connected shape ${d === 'n' ? 'above' : d === 's' ? 'below' : d === 'e' ? 'to the right' : 'to the left'}`}
+                            aria-label={`Add a connected shape ${d === 's' ? 'below' : d === 'e' ? 'to the right' : 'to the left'}`}
                             style={{
                               left: (d === 'e' ? selBox.x + selBox.w + 22 : d === 'w' ? selBox.x - 22 : selBox.x + selBox.w / 2) * zoom,
-                              top: (d === 's' ? selBox.y + selBox.h + 22 : d === 'n' ? selBox.y - 22 : selBox.y + selBox.h / 2) * zoom,
+                              top: (d === 's' ? selBox.y + selBox.h + 22 : selBox.y + selBox.h / 2) * zoom,
                             }}
                             onPointerDown={(e) => e.stopPropagation()}
                             onClick={() => addLinkedShape(d)}
@@ -2314,6 +2347,17 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
               onJump={scrollToPage}
               onSpell={(pid, marks) => setSpellMarks((m) => ({ ...m, [pid]: marks }))}
               onClose={() => setAiOpen(false)}
+            />
+          )}
+          {layersOpen && nb && (
+            <LayersPanel
+              nb={nb}
+              active={activeLayer}
+              onActive={setActiveLayer}
+              onSave={(n) => void saveNotebook(n)}
+              onDeleteLayer={deleteLayer}
+              onExport={() => void runExport('pdf')}
+              onClose={() => setLayersOpen(false)}
             />
           )}
           {timerOpen && <TimeKeeper onClose={() => setTimerOpen(false)} />}
