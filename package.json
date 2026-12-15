@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "concurrently -k -n api,web -c blue,green \"npm:dev:api\" \"npm:dev:web\"",
     "dev:web": "vite",
-    "dev:api": "PGLITE_DIR=${PGLITE_DIR:-.data/pglite} tsx watch server/dev.ts",
+    "dev:api": "PGLITE_DIR=${PGLITE_DIR:-.data/pglite} KV_FILE=${KV_FILE:-.data/kv.json} tsx watch --exclude './.data/**' server/dev.ts",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "test": "NODE_ENV=test tsx --test tests/*.test.ts",
