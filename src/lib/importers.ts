@@ -1,6 +1,6 @@
 import * as store from './db'
 import { listFonts } from './fonts'
-import { deleteFile, listFiles, saveFile } from './files'
+import { deleteFile, getFile, listFiles, saveFile } from './files'
 import { newId } from './id'
 import { openPdfData, pdfLinks, pdfOutline, pdfPageSizes } from './pdf'
 import { PAGE_W, type Folder, type Notebook, type OutlineEntry, type Page } from './types'
@@ -41,6 +41,23 @@ async function replacePages(nb: Notebook, pages: Page[], outline?: OutlineEntry[
   const next = await store.updateNotebook({ ...nb, pageIds: pages.map((p) => p.id), outline })
   for (const id of initial) await store.deletePage(id)
   return next
+}
+
+/** Copies a notebook opened from a share link into this library, with its PDFs and templates. */
+export async function copySharedNotebook(title: string, pages: Page[], folderId: string | null = null) {
+  const ids = new Set<string>()
+  for (const p of pages) {
+    if (p.pdf) ids.add(p.pdf.fileId)
+    if (p.bgFileId) ids.add(p.bgFileId)
+  }
+  for (const id of ids) await getFile(id) // downloads through the link while it's open
+  const nb = await store.createNotebook({ title, folderId, cover: '#4a6fa5', template: 'blank', paperColor: 'white' })
+  const copies = pages.map((p) => ({ ...structuredClone(p), id: newId(), notebookId: nb.id, ocr: undefined, removedStrokeIds: undefined }))
+  const byOld = new Map(pages.map((p, i) => [p.id, copies[i].id]))
+  // Keep page links working inside the copy.
+  for (const c of copies)
+    c.links = c.links?.flatMap((l) => (!l.pageId ? [l] : byOld.has(l.pageId) ? [{ ...l, pageId: byOld.get(l.pageId)! }] : []))
+  return replacePages(nb, copies)
 }
 
 const baseName = (n: string) => n.replace(/\.[^.]+$/, '') || 'Imported'

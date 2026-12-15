@@ -49,6 +49,8 @@ function unionIds(first: string[], second: string[]) {
  *   on one side, an undo on the other) ink is kept rather than lost.
  * - Notebooks: page lists are unioned so pages added on two devices both
  *   survive (deleted pages are tombstoned separately and filtered on read).
+ * - The "files" settings record (file id → cloud key) is a union, so files
+ *   uploaded from two devices at once are both remembered.
  * - Everything else: last writer wins by updatedAt.
  */
 export function mergeItems(a: SyncItem, b: SyncItem): SyncItem {
@@ -79,6 +81,10 @@ export function mergeItems(a: SyncItem, b: SyncItem): SyncItem {
     const n = newer.data as NotebookLike
     const o = older.data as NotebookLike
     return { ...newer, updatedAt, data: { ...n, pageIds: unionIds(n.pageIds ?? [], o.pageIds ?? []) } }
+  }
+
+  if (newer.kind === 'settings' && newer.id === 'files') {
+    return { ...newer, updatedAt, data: { ...older.data, ...newer.data } }
   }
 
   return { ...newer, updatedAt }

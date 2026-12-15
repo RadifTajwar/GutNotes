@@ -17,7 +17,8 @@ import { SelectionFrame, TextLayer } from './Overlays'
 import { DEFAULT_SETTINGS, PEN_COLORS, SIZES, Toolbar, type ToolSettings } from './Toolbar'
 import { Menu, Modal } from '../components/Modal'
 import { PaperPreview } from '../components/PaperPreview'
-import { IconBack, IconMinus, IconMore, IconPages, IconPlus, IconRedo, IconSearch, IconStylus, IconUndo, IconEye, IconPresent, IconMic, IconTimer } from '../components/Icons'
+import { IconBack, IconMinus, IconMore, IconPages, IconPlus, IconRedo, IconSearch, IconStylus, IconUndo, IconEye, IconPresent, IconMic, IconTimer, IconShare, IconComment } from '../components/Icons'
+import { CommentPins, CommentPrompt, CommentsPanel, ShareDialog, useComments } from './Sharing'
 import { AudioPanel, CardEditor, Recorder, StudyDialog, TabStrip, TimeKeeper, readPosition, savePosition, type Playback } from './Widgets'
 import { renderPage } from '../lib/render'
 import { nextTheme, themeLabel } from '../lib/theme'
@@ -199,6 +200,13 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const [selection, setSelection] = useState<Selection | null>(null)
   const [editingText, setEditingText] = useState<{ pageId: string; id: string; before: Page } | null>(null)
   const [findOpen, setFindOpen] = useState(false)
+  const [shareOpen, setShareOpen] = useState(false)
+  const [commentsOpen, setCommentsOpen] = useState(false)
+  const [placingComment, setPlacingComment] = useState(false)
+  const [activeComment, setActiveComment] = useState<string | null>(null)
+  const [commentDraft, setCommentDraft] = useState<{ pageId: string; x: number; y: number } | null>(null)
+  const comments = useComments(nb?.id)
+  const openComments = comments.comments.filter((c) => !c.parentId && !c.resolved).length
   const [findQuery, setFindQuery] = useState('')
   const [findHits, setFindHits] = useState<FindHit[]>([])
   const [findIndex, setFindIndex] = useState(0)
@@ -1789,6 +1797,18 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         <button className="icon-btn" aria-label="Present" title="Present full screen with a laser pointer" onClick={() => void togglePresent()}>
           <IconPresent />
         </button>
+        <button className="icon-btn" aria-label="Share" title="Share a view link" onClick={() => setShareOpen(true)}>
+          <IconShare />
+        </button>
+        <button
+          className={`icon-btn ${commentsOpen ? 'on' : ''}`}
+          aria-label="Comments"
+          title="Comments"
+          onClick={() => (setCommentsOpen((v) => !v), setPlacingComment(false))}
+        >
+          <IconComment />
+          {openComments > 0 && <span className="badge">{openComments}</span>}
+        </button>
         <button className={`icon-btn ${findOpen ? 'on' : ''}`} aria-label="Find in notebook" title="Find (Ctrl/Cmd+F)" onClick={() => setFindOpen((v) => !v)}>
           <IconSearch />
         </button>
@@ -1995,6 +2015,20 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                           />
                         ) : null,
                       )}
+                    {(commentsOpen || placingComment) && (
+                      <CommentPins
+                        pageId={p.id}
+                        comments={comments.comments}
+                        zoom={zoom}
+                        placing={placingComment}
+                        active={activeComment}
+                        onOpen={(cid) => (setActiveComment(cid), setCommentsOpen(true))}
+                        onPlace={(x, y) => {
+                          setPlacingComment(false)
+                          setCommentDraft({ pageId: p.id, x, y })
+                        }}
+                      />
+                    )}
                     {selBox && selection?.pageId === p.id && (
                       <SelectionFrame
                         box={selBox}
@@ -2014,6 +2048,18 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
               </div>
             )}
           </div>
+          {commentsOpen && (
+            <CommentsPanel
+              api={comments}
+              pageIds={pages.map((p) => p.id)}
+              placing={placingComment}
+              onPlace={() => setPlacingComment((v) => !v)}
+              active={activeComment}
+              onActive={setActiveComment}
+              onJump={scrollToPage}
+              onClose={() => (setCommentsOpen(false), setPlacingComment(false))}
+            />
+          )}
           {timerOpen && <TimeKeeper onClose={() => setTimerOpen(false)} />}
           {audioOpen && (
             <AudioPanel
@@ -2100,6 +2146,13 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         pickNotebook.onPick(n)
       }} />}
       {prompt && <PromptDialog {...prompt} onClose={() => setPrompt(null)} />}
+      {shareOpen && nb && <ShareDialog nb={nb} onClose={() => setShareOpen(false)} />}
+      {commentDraft && (
+        <CommentPrompt
+          onClose={() => setCommentDraft(null)}
+          onSubmit={(text) => void comments.add({ ...commentDraft, text }).catch((e: Error) => flash(e.message))}
+        />
+      )}
       {helpOpen && (
         <Modal title="Keyboard shortcuts" onClose={() => setHelpOpen(false)}>
           <table className="shortcut-table">

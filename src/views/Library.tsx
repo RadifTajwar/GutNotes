@@ -17,6 +17,7 @@ import { FIND_KEY, LanguageDialog } from './Editor'
 import { exportBackup, importBackup, importImagesNotebook, importPdfNotebook, mergeNotebooks } from '../lib/importers'
 import { AccountMenu } from '../components/AccountMenu'
 import { useAuth } from '../lib/auth'
+import { api } from '../lib/api'
 
 export const COVERS = ['#1f6f62', '#2f4b7c', '#b4543a', '#d9a441', '#6b4f8a', '#3d7d3a', '#c45a7a', '#4a4f57']
 
@@ -62,7 +63,8 @@ export function Library({ folderId }: { folderId: string | null }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [sort, setSort] = useState<SortKey>(() => (localStorage.getItem('gutnotes.sort') as SortKey) ?? 'edited')
   const [view, setView] = useState<'grid' | 'list'>(() => (localStorage.getItem('gutnotes.view') as 'grid' | 'list') ?? 'grid')
-  const [filter, setFilter] = useState<'all' | 'favorites' | 'quick'>('all')
+  const [filter, setFilter] = useState<'all' | 'favorites' | 'quick' | 'shared'>('all')
+  const [sharedWithMe, setSharedWithMe] = useState<{ token: string; title: string; ownerName: string }[] | null>(null)
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   useEffect(() => localStorage.setItem('gutnotes.sort', sort), [sort])
@@ -156,6 +158,8 @@ export function Library({ folderId }: { folderId: string | null }) {
       ? notebooks.filter((n) => n.favorite)
       : filter === 'quick'
         ? notebooks.filter((n) => n.quick)
+        : filter === 'shared'
+          ? []
         : notebooks.filter((n) => n.folderId === folderId && !n.quick)
   ).sort(SORTERS[sort])
   const quickCount = notebooks.filter((n) => n.quick).length
@@ -182,7 +186,14 @@ export function Library({ folderId }: { folderId: string | null }) {
     go.notebook(nb.id, pageId)
   }
 
-  const empty = loaded && shownFolders.length === 0 && shownNotebooks.length === 0 && !results?.length
+  useEffect(() => {
+    if (filter !== 'shared') return
+    setSharedWithMe(null)
+    api<{ withMe: { token: string; title: string; ownerName: string }[] }>('/share/mine')
+      .then((r) => setSharedWithMe(r.withMe))
+      .catch(() => setSharedWithMe([]))
+  }, [filter])
+  const empty = filter !== 'shared' && loaded && shownFolders.length === 0 && shownNotebooks.length === 0 && !results?.length
 
   return (
     <div className="library">
@@ -263,6 +274,9 @@ export function Library({ folderId }: { folderId: string | null }) {
           <button className={filter === 'quick' ? 'on' : ''} onClick={() => setFilter('quick')}>
             QuickNotes{quickCount ? ` (${quickCount})` : ''}
           </button>
+          {auth.status === 'signedIn' && (
+            <button className={filter === 'shared' ? 'on' : ''} onClick={() => setFilter('shared')}>Shared with me</button>
+          )}
         </div>
         <div className="spacer" />
         <label className="sort">
@@ -334,6 +348,36 @@ export function Library({ folderId }: { folderId: string | null }) {
             <button className="btn primary" onClick={() => setDialog({ kind: 'newNotebook' })}>
               Create a notebook
             </button>
+          )}
+        </div>
+      )}
+
+      {filter === 'shared' && !q && (
+        <div className="shared-list">
+          {sharedWithMe === null ? (
+            <p className="muted">Loading…</p>
+          ) : !sharedWithMe.length ? (
+            <div className="empty">
+              <p>Notebooks people share with you appear here after you open their link.</p>
+            </div>
+          ) : (
+            sharedWithMe.map((s) => (
+              <div key={s.token} className="shared-row">
+                <button className="shared-open" onClick={() => go.shared(s.token)}>
+                  <strong>{s.title}</strong>
+                  <span className="muted">from {s.ownerName}</span>
+                </button>
+                <button
+                  className="btn small"
+                  onClick={async () => {
+                    await api(`/share/${s.token}/visit`, { method: 'DELETE' }).catch(() => {})
+                    setSharedWithMe((l) => l?.filter((x) => x.token !== s.token) ?? null)
+                  }}
+                >
+                  Remove
+                </button>
+              </div>
+            ))
           )}
         </div>
       )}

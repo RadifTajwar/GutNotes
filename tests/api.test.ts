@@ -141,6 +141,20 @@ test('share links, shared with me, comments, settings sync', async () => {
   assert.equal((await owner.req('GET', '/api/share/mine')).body.mine[0].token, token)
   assert.equal((await friend.req('GET', '/api/share/bogus-token-1234567')).status, 404)
 
+  // Only the cloud keys of files this notebook uses are revealed to viewers.
+  await owner.req('POST', '/api/sync/push', {
+    items: [
+      { ...pg, updatedAt: 3, data: { ...pg.data, pdf: { fileId: 'f1', index: 0 } } },
+      { kind: 'settings', id: 'files', updatedAt: 3, deleted: false, data: { f1: 'u/x/one.pdf', f2: 'u/x/private.pdf' } },
+    ],
+  })
+  assert.deepEqual((await stranger.req('GET', `/api/share/${token}`)).body.fileKeys, { f1: 'u/x/one.pdf' })
+  assert.equal((await stranger.req('GET', `/api/share/${token}/file?key=u/x/private.pdf`)).status, 404)
+  // The file map is a union across devices.
+  await owner.req('POST', '/api/sync/push', { items: [{ kind: 'settings', id: 'files', updatedAt: 4, deleted: false, data: { f3: 'u/x/three.pdf' } }] })
+  const files = (await owner.req('GET', '/api/sync/pull?since=0')).body.items.find((i: any) => i.id === 'files')
+  assert.deepEqual(Object.keys(files.data).sort(), ['f1', 'f2', 'f3'])
+
   // Comments: friend comments through the link, owner replies and resolves.
   assert.equal((await stranger.req('POST', '/api/comments', { notebookId: 'nb1', token, pageId: 'pg1', x: 1, y: 2, text: 'hi' })).status, 401)
   const c1 = await friend.req('POST', '/api/comments', { notebookId: 'nb1', token, pageId: 'pg1', x: 10, y: 20, text: 'Nice diagram' })
@@ -171,5 +185,5 @@ test('share links, shared with me, comments, settings sync', async () => {
   // Settings travel as a sync record like any other.
   await owner.req('POST', '/api/sync/push', { items: [{ kind: 'settings', id: 'prefs', updatedAt: 5, deleted: false, data: { 'gutnotes.theme': 'dark' } }] })
   const pull = await owner.req('GET', '/api/sync/pull?since=0')
-  assert.equal(pull.body.items.find((i: any) => i.kind === 'settings').data['gutnotes.theme'], 'dark')
+  assert.equal(pull.body.items.find((i: any) => i.id === 'prefs').data['gutnotes.theme'], 'dark')
 })

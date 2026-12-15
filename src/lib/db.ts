@@ -309,8 +309,12 @@ export async function applyRemote(items: SyncItem[]) {
     if (remote.kind === 'settings') {
       // Last writer wins; a newer unsynced local change is kept and pushed later.
       const pending = await tx.objectStore('outbox').get(`settings:${remote.id}`)
-      if (pending && pending.rev > remote.updatedAt) continue
-      if (remote.data) await tx.objectStore('meta').put(remote.data, settingsKey(remote.id))
+      let result = remote
+      if (pending) {
+        const local = (await tx.objectStore('meta').get(settingsKey(remote.id))) as Record<string, unknown> | undefined
+        result = mergeItems({ kind: 'settings', id: remote.id, data: local ?? null, updatedAt: pending.rev, deleted: false }, remote)
+      }
+      if (result.data) await tx.objectStore('meta').put(result.data, settingsKey(remote.id))
       settings.push(remote)
       continue
     }
@@ -325,7 +329,7 @@ export async function applyRemote(items: SyncItem[]) {
     else await store.put(result.data as never)
   }
   await tx.done
-  settings.forEach((r) => settingsHandler?.(r.id, r.data))
+  for (const r of settings) settingsHandler?.(r.id, (await getSettings(r.id)) ?? null)
   notify()
 }
 

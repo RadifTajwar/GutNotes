@@ -26,7 +26,46 @@ async function notebookOf(userId: string, id: string) {
     .from(schema.items)
     .where(and(eq(schema.items.userId, userId), eq(schema.items.id, id), eq(schema.items.kind, 'notebook')))
   if (!row || row.deleted || !row.data) return null
-  return row.data as { title?: string; pageIds?: string[]; lock?: unknown; trashedAt?: number; fileKeys?: Record<string, string> }
+  return row.data as NotebookData
+}
+
+interface NotebookData {
+  title?: string
+  cover?: string
+  pageIds?: string[]
+  lock?: unknown
+  trashedAt?: number
+  recordings?: { fileId?: string }[]
+}
+type PageData = { pdf?: { fileId?: string }; bgFileId?: string }
+
+async function sharedPages(ownerId: string, nb: NotebookData) {
+  const ids = (nb.pageIds ?? []).slice(0, MAX_PAGES)
+  if (!ids.length) return []
+  const rows = await (await db())
+    .select()
+    .from(schema.items)
+    .where(and(eq(schema.items.userId, ownerId), inArray(schema.items.id, ids), eq(schema.items.kind, 'page')))
+  const byId = new Map(rows.filter((r) => !r.deleted && r.data).map((r) => [r.id, r.data as PageData]))
+  return ids.map((id) => byId.get(id)).filter((p): p is PageData => !!p)
+}
+
+/** Cloud keys of the PDFs, templates and recordings this notebook uses, by local file id. */
+async function sharedFileKeys(ownerId: string, nb: NotebookData, pages: PageData[]) {
+  const [row] = await (await db())
+    .select()
+    .from(schema.items)
+    .where(and(eq(schema.items.userId, ownerId), eq(schema.items.id, 'files'), eq(schema.items.kind, 'settings')))
+  const all = (row?.data ?? {}) as Record<string, string>
+  const used = new Set<string>()
+  for (const p of pages) {
+    if (p.pdf?.fileId) used.add(p.pdf.fileId)
+    if (p.bgFileId) used.add(p.bgFileId)
+  }
+  for (const r of nb.recordings ?? []) if (r.fileId) used.add(r.fileId)
+  const out: Record<string, string> = {}
+  for (const id of used) if (typeof all[id] === 'string') out[id] = all[id]
+  return out
 }
 
 /**
@@ -130,15 +169,7 @@ share.get('/:token', async (c) => {
   const nb = await notebookOf(sh.userId, sh.notebookId)
   if (!nb || nb.trashedAt || nb.lock) return c.json({ error: 'This notebook is no longer shared' }, 404)
   const d = await db()
-  const ids = (nb.pageIds ?? []).slice(0, MAX_PAGES)
-  const rows = ids.length
-    ? await d
-        .select()
-        .from(schema.items)
-        .where(and(eq(schema.items.userId, sh.userId), inArray(schema.items.id, ids), eq(schema.items.kind, 'page')))
-    : []
-  const byId = new Map(rows.filter((r) => !r.deleted && r.data).map((r) => [r.id, r.data]))
-  const pages = ids.map((id) => byId.get(id)).filter(Boolean)
+  const pages = await sharedPages(sh.userId, nb)
   const [owner] = await d.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, sh.userId))
 
   const s = await readSession(c)
@@ -149,9 +180,9 @@ share.get('/:token', async (c) => {
       .onConflictDoUpdate({ target: [schema.shareVisits.userId, schema.shareVisits.token], set: { visitedAt: new Date() } })
   }
   // Never hand out the lock or other private fields; the viewer only needs these.
-  const { title, pageIds, fileKeys } = nb as { title?: string; pageIds?: string[]; fileKeys?: Record<string, string> }
   return c.json({
-    notebook: { id: sh.notebookId, title: title ?? 'Untitled', pageIds, fileKeys: fileKeys ?? {}, cover: (nb as { cover?: string }).cover },
+    notebook: { id: sh.notebookId, title: nb.title ?? 'Untitled', cover: nb.cover },
+    fileKeys: await sharedFileKeys(sh.userId, nb, pages),
     pages,
     ownerName: owner?.name ?? 'Someone',
     allowCopy: sh.allowCopy,
@@ -167,7 +198,9 @@ share.get('/:token/file', async (c) => {
   if (!sh) return c.json({ error: 'Not found' }, 404)
   const key = c.req.query('key') ?? ''
   const nb = await notebookOf(sh.userId, sh.notebookId)
-  if (!nb || !Object.values(nb.fileKeys ?? {}).includes(key)) return c.json({ error: 'Not found' }, 404)
+  if (!nb || nb.lock || nb.trashedAt) return c.json({ error: 'Not found' }, 404)
+  const keys = await sharedFileKeys(sh.userId, nb, await sharedPages(sh.userId, nb))
+  if (!Object.values(keys).includes(key)) return c.json({ error: 'Not found' }, 404)
   const url = await signedGetUrl(sh.userId, key)
   if (!url) return c.json({ error: 'Not found' }, 404)
   return c.json({ url })
