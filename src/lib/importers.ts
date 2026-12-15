@@ -169,6 +169,29 @@ export async function importBackup(file: File) {
   return b.notebooks.length
 }
 
+/**
+ * Restores a backup as new copies (fresh ids), so it can't clash with
+ * notebooks that were since edited or deleted and synced.
+ */
+export async function restoreBackupCopies(blob: Blob) {
+  const b = JSON.parse(await blob.text()) as Backup
+  if (b.app !== 'gutnotes' || !Array.isArray(b.notebooks)) throw new Error('This is not a GutNotes backup file.')
+  for (const f of b.files ?? []) await saveFile(fromBase64(f.data, f.type), f.name, f.id)
+  const pagesByNb = new Map<string, Page[]>()
+  for (const p of b.pages ?? []) pagesByNb.set(p.notebookId, [...(pagesByNb.get(p.notebookId) ?? []), p])
+  const date = new Date(b.exportedAt).toLocaleDateString()
+  let n = 0
+  for (const nb of b.notebooks) {
+    if (nb.trashedAt) continue
+    const byId = new Map((pagesByNb.get(nb.id) ?? []).map((p) => [p.id, p]))
+    const pages = nb.pageIds.map((id) => byId.get(id)).filter((p): p is Page => !!p)
+    const copy = await copySharedNotebook(`${nb.title} (restored ${date})`, pages)
+    await store.updateNotebook({ ...copy, cover: nb.cover, outline: undefined, cards: nb.cards, recordings: nb.recordings })
+    n++
+  }
+  return n
+}
+
 /** Deletes stored files no page uses any more. */
 export async function pruneFiles() {
   const notebooks = await store.listNotebooks()

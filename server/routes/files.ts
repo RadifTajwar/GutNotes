@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { and, eq, sum } from 'drizzle-orm'
+import { and, desc, eq, like, sum } from 'drizzle-orm'
 import { z } from 'zod'
 import { nanoid } from 'nanoid'
 import { db, schema } from '../db/client.js'
@@ -26,11 +26,12 @@ const TYPES = {
 } as const
 
 async function r2() {
-  if (!env.R2_ACCOUNT_ID || !env.R2_BUCKET) return null
+  if ((!env.R2_ACCOUNT_ID && !env.R2_ENDPOINT) || !env.R2_BUCKET) return null
   const { S3Client } = await import('@aws-sdk/client-s3')
   return new S3Client({
     region: 'auto',
-    endpoint: `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+    endpoint: env.R2_ENDPOINT ?? `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+    forcePathStyle: !!env.R2_ENDPOINT,
     credentials: { accessKeyId: env.R2_ACCESS_KEY_ID!, secretAccessKey: env.R2_SECRET_ACCESS_KEY! },
   })
 }
@@ -66,6 +67,48 @@ files.post(
     return c.json({ key, url })
   },
 )
+
+const KEEP_BACKUPS = 7
+
+/** Signed upload URL for a full-library backup; only the newest few are kept. */
+files.post('/backup-url', json(z.object({ size: z.number().int().positive().max(MAX_FILE) })), async (c) => {
+  const client = await r2()
+  if (!client) return c.json({ error: 'File storage is not configured' }, 503)
+  const userId = c.get('session').userId
+  const { size } = c.req.valid('json')
+  const d = await db()
+  const old = await d
+    .select()
+    .from(schema.files)
+    .where(and(eq(schema.files.userId, userId), like(schema.files.key, `u/${userId}/backups/%`)))
+    .orderBy(desc(schema.files.createdAt))
+  const { DeleteObjectCommand, PutObjectCommand } = await import('@aws-sdk/client-s3')
+  for (const f of old.slice(KEEP_BACKUPS - 1)) {
+    await client.send(new DeleteObjectCommand({ Bucket: env.R2_BUCKET, Key: f.key })).catch(() => {})
+    await d.delete(schema.files).where(eq(schema.files.key, f.key))
+  }
+  const [{ used }] = await d.select({ used: sum(schema.files.size) }).from(schema.files).where(eq(schema.files.userId, userId))
+  if (Number(used ?? 0) + size > QUOTA) return c.json({ error: 'Storage is full' }, 413)
+  const key = `u/${userId}/backups/${Date.now()}-${nanoid(10)}.json`
+  const { getSignedUrl } = await import('@aws-sdk/s3-request-presigner')
+  const url = await getSignedUrl(
+    client,
+    new PutObjectCommand({ Bucket: env.R2_BUCKET, Key: key, ContentType: 'application/json', ContentLength: size }),
+    { expiresIn: 600 },
+  )
+  await d.insert(schema.files).values({ key, userId, contentType: 'application/json', size })
+  return c.json({ key, url })
+})
+
+files.get('/backups', async (c) => {
+  const userId = c.get('session').userId
+  const rows = await (await db())
+    .select({ key: schema.files.key, size: schema.files.size, createdAt: schema.files.createdAt })
+    .from(schema.files)
+    .where(and(eq(schema.files.userId, userId), like(schema.files.key, `u/${userId}/backups/%`)))
+    .orderBy(desc(schema.files.createdAt))
+  return c.json({ backups: rows })
+})
 
 /** A one-hour download link for a file the user owns, or null. */
 export async function signedGetUrl(userId: string, key: string) {

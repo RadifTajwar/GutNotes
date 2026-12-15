@@ -18,6 +18,7 @@ import { exportBackup, importBackup, importImagesNotebook, importPdfNotebook, me
 import { AccountMenu } from '../components/AccountMenu'
 import { useAuth } from '../lib/auth'
 import { api } from '../lib/api'
+import { CloudBackupsDialog } from '../components/CloudBackups'
 
 export const COVERS = ['#1f6f62', '#2f4b7c', '#b4543a', '#d9a441', '#6b4f8a', '#3d7d3a', '#c45a7a', '#4a4f57']
 
@@ -64,6 +65,7 @@ export function Library({ folderId }: { folderId: string | null }) {
   const [sort, setSort] = useState<SortKey>(() => (localStorage.getItem('gutnotes.sort') as SortKey) ?? 'edited')
   const [view, setView] = useState<'grid' | 'list'>(() => (localStorage.getItem('gutnotes.view') as 'grid' | 'list') ?? 'grid')
   const [filter, setFilter] = useState<'all' | 'favorites' | 'quick' | 'shared'>('all')
+  const [cloudOpen, setCloudOpen] = useState(false)
   const [sharedWithMe, setSharedWithMe] = useState<{ token: string; title: string; ownerName: string }[] | null>(null)
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -243,6 +245,7 @@ export function Library({ folderId }: { folderId: string | null }) {
                 { label: 'Import images…', onSelect: () => pick('images') },
                 { label: 'Back up everything', onSelect: backup },
                 { label: 'Restore from backup…', onSelect: () => pick('backup') },
+                ...(auth.status === 'signedIn' ? [{ label: 'Cloud backups…', onSelect: () => setCloudOpen(true) }] : []),
                 { label: 'Handwriting recognition…', onSelect: () => setDialog({ kind: 'language' }) },
                 { label: themeLabel(), onSelect: nextTheme },
               ]}
@@ -649,6 +652,7 @@ export function Library({ folderId }: { folderId: string | null }) {
           <p>{dialog.text}</p>
         </Modal>
       )}
+      {cloudOpen && <CloudBackupsDialog onClose={() => setCloudOpen(false)} />}
       {busy && <div className="toast">{busy}</div>}
     </div>
   )

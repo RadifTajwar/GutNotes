@@ -24,6 +24,8 @@ const schema = z.object({
   R2_ACCESS_KEY_ID: z.string().optional(),
   R2_SECRET_ACCESS_KEY: z.string().optional(),
   R2_BUCKET: z.string().optional(),
+  /** Optional S3-compatible endpoint instead of Cloudflare R2 (local testing, MinIO). */
+  R2_ENDPOINT: z.string().url().optional(),
 })
 
 const parsed = schema.parse(process.env)

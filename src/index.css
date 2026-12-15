@@ -513,3 +513,5 @@ textarea.text-input { width: 100%; resize: vertical; font: inherit; }
 @media (max-width: 640px) {
   .comments-panel { left: 8px; right: 8px; width: auto; top: auto; max-height: 60%; }
 }
+.backup-list { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; max-height: 260px; overflow-y: auto; }
+.backup-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }

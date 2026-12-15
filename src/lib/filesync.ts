@@ -26,10 +26,19 @@ export async function fileKeys() {
   return ((await getSettings(ID)) ?? {}) as Record<string, string>
 }
 
+/** Whether the server has cloud file storage set up. */
+export async function storageConfigured() {
+  if (configured === null) {
+    const r = await api<{ configured: boolean }>('/files/status').catch(() => null)
+    if (!r) return false // offline: ask again later
+    configured = r.configured
+  }
+  return configured
+}
+
 /** Upload a few local files that aren't in the cloud yet. Returns true if any were. */
 export async function uploadFiles() {
-  if (configured === null) configured = (await api<{ configured: boolean }>('/files/status').catch(() => ({ configured: false }))).configured
-  if (!configured) return false
+  if (!(await storageConfigured())) return false
   const keys = await fileKeys()
   const todo = (await listFiles()).filter((f) => !keys[f.id] && !failed.has(f.id) && f.data.size > 0).slice(0, PER_CYCLE)
   if (!todo.length) return false

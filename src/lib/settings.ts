@@ -14,6 +14,7 @@ const SYNCED = [
   'gutnotes.elements',
   'gutnotes.ocrLang',
   'gutnotes.fonts',
+  'gutnotes.autoBackup',
 ] as const
 const ID = 'prefs'
 
