@@ -14,7 +14,9 @@
         "application/pdf": [".pdf"],
         "application/json": [".gutnotes"],
         "image/png": [".png"],
-        "image/jpeg": [".jpg", ".jpeg"]
+        "image/jpeg": [".jpg", ".jpeg"],
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"],
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation": [".pptx"]
       }
     }
   ],

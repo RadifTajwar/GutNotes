@@ -43,6 +43,22 @@ async function replacePages(nb: Notebook, pages: Page[], outline?: OutlineEntry[
   return next
 }
 
+const isPptx = (f: File) => /\.pptx$/i.test(f.name) || f.type.includes('presentationml')
+export const isOfficeFile = (f: File) => /\.(docx|pptx)$/i.test(f.name) || /wordprocessingml|presentationml/.test(f.type)
+
+/** Imports a Word document or PowerPoint deck as a new notebook of editable text and pictures. */
+export async function importOfficeNotebook(file: File, folderId: string | null) {
+  const { docxToPages, pptxToPages } = await import('./office')
+  const nb = await store.createNotebook({ title: baseName(file.name), folderId, cover: isPptx(file) ? '#c0612b' : '#2b5797', template: 'blank', paperColor: 'white' })
+  try {
+    const pages = isPptx(file) ? await pptxToPages(file, nb.id) : await docxToPages(file, nb.id)
+    return await replacePages(nb, pages)
+  } catch (e) {
+    await store.deleteNotebook(nb.id)
+    throw e instanceof Error && /zip|central directory|end of data/i.test(e.message) ? new Error('This file could not be read. Is it a .docx or .pptx file?') : e
+  }
+}
+
 /** Copies a notebook opened from a share link into this library, with its PDFs and templates. */
 export async function copySharedNotebook(title: string, pages: Page[], folderId: string | null = null) {
   const ids = new Set<string>()

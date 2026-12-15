@@ -14,7 +14,7 @@ import { nextTheme, themeLabel } from '../lib/theme'
 import { searchAll, type NotebookResult } from '../lib/search'
 import { getOcrLang, setOcrLang } from '../lib/ocr'
 import { FIND_KEY, LanguageDialog } from './Editor'
-import { exportBackup, importBackup, importImagesNotebook, importPdfNotebook, mergeNotebooks } from '../lib/importers'
+import { exportBackup, importBackup, importImagesNotebook, importOfficeNotebook, importPdfNotebook, mergeNotebooks } from '../lib/importers'
 import { AccountMenu } from '../components/AccountMenu'
 import { useAuth } from '../lib/auth'
 import { api } from '../lib/api'
@@ -99,12 +99,13 @@ export function Library({ folderId }: { folderId: string | null }) {
     else go.notebook(n.id)
   }
   const fileInput = useRef<HTMLInputElement>(null)
-  const pickKind = useRef<'pdf' | 'images' | 'backup'>('pdf')
+  const pickKind = useRef<'pdf' | 'images' | 'backup' | 'office'>('pdf')
 
-  const pick = (kind: 'pdf' | 'images' | 'backup') => {
+  const pick = (kind: 'pdf' | 'images' | 'backup' | 'office') => {
     pickKind.current = kind
     const el = fileInput.current!
-    el.accept = kind === 'pdf' ? 'application/pdf,.pdf' : kind === 'images' ? 'image/*' : '.gutnotes,application/json'
+    el.accept =
+      kind === 'pdf' ? 'application/pdf,.pdf' : kind === 'images' ? 'image/*' : kind === 'office' ? '.docx,.pptx' : '.gutnotes,application/json'
     el.multiple = kind === 'images'
     el.click()
   }
@@ -115,6 +116,10 @@ export function Library({ folderId }: { folderId: string | null }) {
       if (kind === 'pdf') {
         setBusy('Importing PDF…')
         const nb = await importPdfNotebook(files[0], folderId)
+        go.notebook(nb.id)
+      } else if (kind === 'office') {
+        setBusy('Importing document…')
+        const nb = await importOfficeNotebook(files[0], folderId)
         go.notebook(nb.id)
       } else if (kind === 'images') {
         setBusy('Importing images…')
@@ -243,6 +248,7 @@ export function Library({ folderId }: { folderId: string | null }) {
                 },
                 { label: 'Import PDF…', onSelect: () => pick('pdf') },
                 { label: 'Import images…', onSelect: () => pick('images') },
+                { label: 'Import Word or PowerPoint…', onSelect: () => pick('office') },
                 { label: 'Back up everything', onSelect: backup },
                 { label: 'Restore from backup…', onSelect: () => pick('backup') },
                 ...(auth.status === 'signedIn' ? [{ label: 'Cloud backups…', onSelect: () => setCloudOpen(true) }] : []),

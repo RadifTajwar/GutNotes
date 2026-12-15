@@ -20,13 +20,15 @@ type LaunchParams = { files: FileSystemFileHandle[] }
 const lq = (window as unknown as { launchQueue?: { setConsumer: (fn: (p: LaunchParams) => void) => void } }).launchQueue
 lq?.setConsumer(async ({ files }) => {
   if (!files.length) return
-  const { importPdfNotebook, importBackup, importImagesNotebook } = await import('./lib/importers')
+  const { importPdfNotebook, importBackup, importImagesNotebook, importOfficeNotebook, isOfficeFile } = await import('./lib/importers')
   const { go } = await import('./lib/router')
   const all = await Promise.all(files.map((h) => h.getFile()))
   const pdf = all.find((f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'))
   const backup = all.find((f) => f.name.toLowerCase().endsWith('.gutnotes'))
   const images = all.filter((f) => f.type.startsWith('image/'))
-  if (pdf) go.notebook((await importPdfNotebook(pdf, null)).id)
+  const office = all.find(isOfficeFile)
+  if (office) go.notebook((await importOfficeNotebook(office, null)).id)
+  else if (pdf) go.notebook((await importPdfNotebook(pdf, null)).id)
   else if (backup) await importBackup(backup)
   else if (images.length) go.notebook((await importImagesNotebook(images, null)).id)
 })
