@@ -152,3 +152,45 @@ input { font: inherit; color: inherit; }
   .title-input { width: 120px; }
   .zoom span { display: none; }
 }
+
+/* ---------- phase 3: tool options, text, selection ---------- */
+.group { display: flex; align-items: center; gap: 4px; padding-left: 10px; border-left: 1px solid var(--line); white-space: nowrap; }
+.group.hint { color: var(--muted); font-size: 13px; }
+.chip { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 5px 10px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.mini-select { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 5px 10px; font-size: 13px; font-weight: 600; }
+.seg.small button { padding: 5px 10px; font-size: 12px; white-space: nowrap; }
+.size b { line-height: 1; }
+.tool input[type='file'] { display: none; }
+label.tool { cursor: pointer; }
+
+.text-box {
+  position: absolute; margin: 0; padding: 2px 4px; line-height: 1.35; white-space: pre-wrap; overflow-wrap: break-word;
+  border: 1px solid transparent; border-radius: 4px; background: transparent; resize: none; outline: none; overflow: hidden;
+  user-select: none; -webkit-user-select: none;
+}
+.scroller.tool-text .text-box { cursor: text; }
+.scroller.tool-text .text-box:hover { border-color: rgba(31, 111, 98, 0.35); }
+.text-box.editing { border-color: var(--accent); background: rgba(255, 255, 255, 0.6); user-select: text; -webkit-user-select: text; }
+
+.selection { position: absolute; border: 1.5px dashed var(--accent); border-radius: 4px; cursor: move; pointer-events: none; }
+.selection .handle {
+  position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 2px solid var(--accent);
+  pointer-events: auto; touch-action: none;
+}
+.selection .handle.nw { left: -9px; top: -9px; cursor: nwse-resize; }
+.selection .handle.ne { right: -9px; top: -9px; cursor: nesw-resize; }
+.selection .handle.sw { left: -9px; bottom: -9px; cursor: nesw-resize; }
+.selection .handle.se { right: -9px; bottom: -9px; cursor: nwse-resize; }
+.sel-bar {
+  position: absolute; left: 50%; bottom: calc(100% + 12px); transform: translateX(-50%); pointer-events: auto;
+  display: flex; align-items: center; gap: 2px; padding: 4px 6px; white-space: nowrap; z-index: 5;
+  background: var(--ink); color: #fff; border-radius: 12px; box-shadow: var(--shadow);
+}
+.sel-bar button:not(.color) { border: 0; background: none; color: inherit; padding: 6px 8px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+.sel-bar button:not(.color):hover { background: rgba(255, 255, 255, 0.12); }
+.sel-bar button.danger { color: #ff9b92; }
+.sel-bar .color { width: 20px; height: 20px; border-color: rgba(255, 255, 255, 0.5); margin: 0 2px; }
+.sel-sep { width: 1px; height: 18px; background: rgba(255, 255, 255, 0.2); margin: 0 4px; }
+.scroller.tool-lasso { cursor: default; }
+.scroller.tool-shape { cursor: crosshair; }

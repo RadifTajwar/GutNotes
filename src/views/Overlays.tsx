@@ -1,0 +1,136 @@
+import { useEffect, useRef } from 'react'
+import type { Box } from '../lib/geometry'
+import type { TextBox } from '../lib/types'
+
+export const FONTS: Record<TextBox['font'], { label: string; css: string }> = {
+  sans: { label: 'Sans', css: 'ui-rounded, system-ui, -apple-system, "Segoe UI", sans-serif' },
+  serif: { label: 'Serif', css: 'Georgia, "Times New Roman", serif' },
+  mono: { label: 'Mono', css: 'ui-monospace, Menlo, Consolas, monospace' },
+  hand: { label: 'Hand', css: '"Bradley Hand", "Segoe Print", "Comic Sans MS", cursive' },
+}
+
+export function TextLayer(props: {
+  texts: TextBox[]
+  zoom: number
+  interactive: boolean
+  editingId: string | null
+  hiddenIds?: Set<string>
+  onStartEdit: (id: string) => void
+  onChange: (id: string, text: string) => void
+  onEndEdit: (id: string) => void
+}) {
+  return (
+    <>
+      {props.texts.map((t) => {
+        const style: React.CSSProperties = {
+          left: t.x * props.zoom,
+          top: t.y * props.zoom,
+          width: t.w * props.zoom,
+          fontSize: t.size * props.zoom,
+          color: t.color,
+          fontFamily: FONTS[t.font].css,
+          pointerEvents: props.interactive ? 'auto' : 'none',
+          visibility: props.hiddenIds?.has(t.id) ? 'hidden' : undefined,
+        }
+        if (t.id === props.editingId)
+          return (
+            <AutoTextarea
+              key={t.id}
+              value={t.text}
+              style={style}
+              onChange={(v) => props.onChange(t.id, v)}
+              onBlur={() => props.onEndEdit(t.id)}
+            />
+          )
+        return (
+          <div
+            key={t.id}
+            className="text-box"
+            style={style}
+            data-text-id={t.id}
+            onPointerDown={(e) => {
+              if (!props.interactive) return
+              e.stopPropagation()
+              e.preventDefault()
+              props.onStartEdit(t.id)
+            }}
+          >
+            {t.text || '​'}
+          </div>
+        )
+      })}
+    </>
+  )
+}
+
+function AutoTextarea(props: {
+  value: string
+  style: React.CSSProperties
+  onChange: (v: string) => void
+  onBlur: () => void
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.focus({ preventScroll: true })
+    el.setSelectionRange(el.value.length, el.value.length)
+  }, [])
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = '0px'
+    el.style.height = `${el.scrollHeight}px`
+  })
+  return (
+    <textarea
+      ref={ref}
+      className="text-box editing"
+      style={props.style}
+      value={props.value}
+      placeholder="Type here"
+      onPointerDown={(e) => e.stopPropagation()}
+      onChange={(e) => props.onChange(e.target.value)}
+      onBlur={props.onBlur}
+      onKeyDown={(e) => e.key === 'Escape' && (e.target as HTMLTextAreaElement).blur()}
+    />
+  )
+}
+
+export function SelectionFrame(props: {
+  box: Box
+  zoom: number
+  colors: string[]
+  onColor: (c: string) => void
+  onAction: (a: 'copy' | 'cut' | 'duplicate' | 'delete' | 'front' | 'back') => void
+}) {
+  const { box, zoom } = props
+  const pad = 6
+  const style = {
+    left: box.x * zoom - pad,
+    top: box.y * zoom - pad,
+    width: box.w * zoom + pad * 2,
+    height: box.h * zoom + pad * 2,
+  }
+  return (
+    <div className="selection" style={style} data-selection>
+      {(['nw', 'ne', 'sw', 'se'] as const).map((h) => (
+        <span key={h} className={`handle ${h}`} data-handle={h} />
+      ))}
+      <div className="sel-bar" onPointerDown={(e) => e.stopPropagation()}>
+        {props.colors.map((c) => (
+          <button key={c} className="color" style={{ background: c }} aria-label={`Recolor ${c}`} onClick={() => props.onColor(c)} />
+        ))}
+        <span className="sel-sep" />
+        <button onClick={() => props.onAction('copy')}>Copy</button>
+        <button onClick={() => props.onAction('cut')}>Cut</button>
+        <button onClick={() => props.onAction('duplicate')}>Duplicate</button>
+        <button onClick={() => props.onAction('front')}>To front</button>
+        <button onClick={() => props.onAction('back')}>To back</button>
+        <button className="danger" onClick={() => props.onAction('delete')}>
+          Delete
+        </button>
+      </div>
+    </div>
+  )
+}

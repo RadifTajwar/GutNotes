@@ -16,6 +16,12 @@ Open http://localhost:5173. To try it on an iPad on the same Wi-Fi, run `npm run
 - **Library:** notebooks and nested folders, cover colours, rename, duplicate, move, delete, search by title.
 - **Notebook editor:** continuous page scroll, pen (pressure-sensitive with Apple Pencil), highlighter, stroke eraser, hand tool, colours and three sizes per tool, undo/redo, zoom (buttons, Ctrl/Cmd + scroll, trackpad pinch, two-finger pinch on touch).
 - **Paper:** blank, lined, grid, dotted and Cornell templates in white, cream or dark; change per page or for the whole notebook; add and delete pages.
+- **Editing tools:** lasso to select ink, text and images, then move, resize, recolour, copy, cut, paste (also into other notebooks), duplicate, delete, reorder, or drag onto another page.
+- **Shapes:** line, arrow, rectangle, ellipse and triangle with optional fill (hold Shift for squares and circles). Draw a shape with the pen and hold still at the end to snap it clean.
+- **Erasing:** whole-stroke or partial eraser, a highlighter-only filter, and scribble over ink with the pen to delete it.
+- **Text and images:** typed text boxes with font, size and colour; insert images from a file, paste them, or drop them on a page.
+- **Pens:** fountain, ballpoint and brush nibs.
+- **Gestures:** two-finger double tap to undo, three-finger double tap to redo.
 - **Stylus-only mode:** once a stylus is detected, only the stylus draws and fingers scroll and zoom (palm rejection). Toggle it with the pencil button in the top bar.
 - **Offline and installable:** a PWA with all data in IndexedDB. Nothing leaves the device.
 
@@ -23,7 +29,9 @@ Open http://localhost:5173. To try it on an iPad on the same Wi-Fi, run `npm run
 
 | Key | Action |
 | --- | --- |
-| P / H / E | Pen / Highlighter / Eraser |
+| P / H / E / L / S / T | Pen / Highlighter / Eraser / Lasso / Shapes / Text |
+| Ctrl/Cmd + C / X / V / D | Copy / cut / paste / duplicate the selection |
+| Delete | Delete the selection |
 | Hold Space | Pan with the mouse |
 | Ctrl/Cmd + Z | Undo |
 | Ctrl/Cmd + Shift + Z, Ctrl + Y | Redo |
@@ -33,7 +41,7 @@ Open http://localhost:5173. To try it on an iPad on the same Wi-Fi, run `npm run
 
 1. ~~Library~~
 2. ~~Notebook editor~~
-3. Lasso select (move, resize, recolour), typed text boxes, images
+3. ~~Lasso, shapes, text boxes, images, partial eraser, pen gestures~~
 4. PDF import and annotation, export to PDF
 5. Search inside typed text and PDF text
 6. Later: handwriting search, cloud sync, sharing, shape snapping
@@ -51,3 +59,6 @@ Vite, React, TypeScript, [perfect-freehand](https://github.com/steveruizok/perfe
 - `src/views/Library.tsx`: library screen
 - `src/views/Editor.tsx`: notebook editor (tools, gestures, undo, pages)
 - `src/views/PageView.tsx`: renders one page onto canvas
+- `src/views/Toolbar.tsx`: tool palette and per-tool settings
+- `src/views/Overlays.tsx`: text boxes and the selection frame
+- `src/lib/geometry.ts`: lasso, transforms, partial erase, shape recognition, scribble detection
