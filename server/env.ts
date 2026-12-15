@@ -36,6 +36,14 @@ const schema = z.object({
   REALTIME_SECRET: z.string().min(32).optional(),
 })
 
+// Vercel's Upstash integration names these KV_REST_API_URL / KV_REST_API_TOKEN.
+for (const [name, alias] of [
+  ['UPSTASH_REDIS_REST_URL', 'KV_REST_API_URL'],
+  ['UPSTASH_REDIS_REST_TOKEN', 'KV_REST_API_TOKEN'],
+]) {
+  if (!process.env[name] && process.env[alias]) process.env[name] = process.env[alias]
+}
+
 const parsed = schema.parse(process.env)
 export const isProd = parsed.NODE_ENV === 'production'
 
