@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { GalleryDialog } from './Gallery'
 import { TeamsView } from './Teams'
 import { templatePage, type GalleryTemplate } from '../lib/gallery'
@@ -25,7 +25,22 @@ import { api } from '../lib/api'
 import { CloudBackupsDialog } from '../components/CloudBackups'
 import { dropboxEnabled, googleDriveEnabled, pickFromDropbox, pickFromGoogleDrive } from '../lib/clouddrive'
 
-export const COVERS = ['#1f6f62', '#2f4b7c', '#b4543a', '#d9a441', '#6b4f8a', '#3d7d3a', '#c45a7a', '#4a4f57']
+/** Cover colours: deep, slightly muted tones that read well in light and dark mode. */
+export const COVERS = [
+  '#1f6f62', // forest
+  '#26406b', // navy
+  '#3b7ea1', // lake
+  '#b4543a', // terracotta
+  '#e07a5f', // coral
+  '#c9962c', // mustard
+  '#4f7a3a', // moss
+  '#5e4a86', // plum
+  '#b85878', // rose
+  '#9c8566', // sand
+  '#3d424a', // slate
+  '#1e1f22', // black
+]
+const coverStyle = (c?: string) => ({ '--c': c ?? COVERS[0] }) as CSSProperties
 
 type Dialog =
   | { kind: 'newNotebook' }
@@ -471,11 +486,15 @@ export function Library({ folderId }: { folderId: string | null }) {
           <div key={n.id} className={`card ${selected.has(n.id) ? 'selected' : ''}`}>
             <button
               className={`cover ${n.coverImage ? 'has-image' : ''}`}
-              style={n.coverImage ? { backgroundImage: `url(${n.coverImage})` } : { background: n.cover }}
+              style={n.coverImage ? { backgroundImage: `url(${n.coverImage})` } : coverStyle(n.cover)}
               onClick={() => openNotebook(n)}
               aria-pressed={selecting ? selected.has(n.id) : undefined}
             >
-              {!n.coverImage && view === 'grid' && <span className="cover-label">{n.title}</span>}
+              {!n.coverImage && view === 'grid' && (
+                <span className="cover-label">
+                  <span className="cover-title">{n.title}</span>
+                </span>
+              )}
               {n.kind && <span className="cover-kind">{tr(n.kind === 'whiteboard' ? 'Whiteboard' : 'Doc')}</span>}
               {n.lock && <span className="cover-badge" title={tr('Locked')}><IconLock width={14} height={14} /></span>}
               {selecting && <span className={`check ${selected.has(n.id) ? 'on' : ''}`} aria-hidden>✓</span>}
@@ -1013,7 +1032,9 @@ function CoverDialog({ nb, onClose }: { nb: Notebook; onClose: () => void }) {
       }
     >
       <div className="cover-pick">
-        <div className="cover preview" style={image ? { backgroundImage: `url(${image})` } : { background: cover }} />
+        <div className={`cover preview ${image ? 'has-image' : ''}`} style={image ? { backgroundImage: `url(${image})` } : coverStyle(cover)}>
+          {!image && <span className="cover-label"><span className="cover-title">{nb.title}</span></span>}
+        </div>
         <div>
           <div className="field">
             <span>{tr('Colour')}</span>
