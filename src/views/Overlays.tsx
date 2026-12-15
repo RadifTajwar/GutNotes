@@ -105,6 +105,8 @@ export function SelectionFrame(props: {
   onColor: (c: string) => void
   onAction: (a: 'copy' | 'cut' | 'duplicate' | 'delete' | 'front' | 'back') => void
   onLink: () => void
+  /** Shown when the selection has handwriting that can become typed text. */
+  onToText?: () => void
 }) {
   const { box, zoom } = props
   const pad = 6
@@ -130,6 +132,7 @@ export function SelectionFrame(props: {
         <button onClick={() => props.onAction('front')}>To front</button>
         <button onClick={() => props.onAction('back')}>To back</button>
         <button onClick={props.onLink}>Link</button>
+        {props.onToText && <button onClick={props.onToText}>To text</button>}
         <button className="danger" onClick={() => props.onAction('delete')}>
           Delete
         </button>

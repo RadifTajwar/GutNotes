@@ -25,6 +25,8 @@ Open http://localhost:5173. To try it on an iPad on the same Wi-Fi, run `npm run
 - **Pages:** sidebar with thumbnails, drag to reorder, insert, duplicate, move up and down, copy or move pages to another notebook, save a page as an image, and an outline (table of contents). Page sizes (A4, Letter, A5, square, 16:9) in portrait or landscape, your own image or PDF as a page template, and vertical or horizontal page scrolling.
 - **PDF:** import a PDF as a notebook (keeping its links and table of contents) or insert its pages into a notebook, write and highlight on it, and export any notebook as a PDF with vector ink and text. Print from the browser.
 - **Library tools:** import PDFs and images as notebooks, merge notebooks, a trash bin that keeps deleted notebooks for 30 days, and a backup file to save and restore everything.
+- **Search:** find inside a notebook (Ctrl/Cmd + F) with highlighted matches across typed text, PDF text and handwriting, or search every notebook from the library and jump straight to the page.
+- **Handwriting recognition:** handwriting and text in images (and scanned PDFs) are read on the device in the background with [Tesseract](https://github.com/naptha/tesseract.js), so they show up in search. Select ink with the lasso and tap **To text** to turn it into a typed text box. English works offline; 11 more languages download once when chosen.
 - **Stylus-only mode:** once a stylus is detected, only the stylus draws and fingers scroll and zoom (palm rejection). Toggle it with the pencil button in the top bar.
 - **Offline and installable:** a PWA with all data in IndexedDB. Nothing leaves the device.
 
@@ -37,6 +39,7 @@ Open http://localhost:5173. To try it on an iPad on the same Wi-Fi, run `npm run
 | Delete | Delete the selection |
 | Page Up / Page Down | Previous / next page (arrow keys too when scrolling horizontally) |
 | Hold Space | Pan with the mouse |
+| Ctrl/Cmd + F | Find in this notebook (Enter / Shift + Enter for next / previous) |
 | Ctrl/Cmd + Z | Undo |
 | Ctrl/Cmd + Shift + Z, Ctrl + Y | Redo |
 | Ctrl/Cmd + = / - | Zoom in / out |
@@ -47,12 +50,15 @@ Open http://localhost:5173. To try it on an iPad on the same Wi-Fi, run `npm run
 2. ~~Notebook editor~~
 3. ~~Lasso, shapes, text boxes, images, partial eraser, pen gestures~~
 4. ~~Pages, PDF import/annotation/export, print, backup, trash~~
-5. Search inside typed text and PDF text
-6. Later: handwriting search, cloud sync, sharing, shape snapping
+5. ~~Search and handwriting recognition~~
+6. Productivity (templates, stickers, elements, presentation mode, audio)
+7. Accounts, sync and sharing
+8. AI features
+9. Whiteboards and documents
 
 ## Stack
 
-Vite, React, TypeScript, [pdf.js](https://mozilla.github.io/pdf.js/) and [pdf-lib](https://pdf-lib.js.org/) for PDFs, [perfect-freehand](https://github.com/steveruizok/perfect-freehand) for ink, [idb](https://github.com/jakearchibald/idb) for storage.
+Vite, React, TypeScript, [pdf.js](https://mozilla.github.io/pdf.js/) and [pdf-lib](https://pdf-lib.js.org/) for PDFs, [perfect-freehand](https://github.com/steveruizok/perfect-freehand) for ink, [idb](https://github.com/jakearchibald/idb) for storage, [tesseract.js](https://github.com/naptha/tesseract.js) for on-device handwriting recognition (its files are copied into `public/ocr` by `npm install`).
 
 ## Code map
 
@@ -69,3 +75,4 @@ Vite, React, TypeScript, [pdf.js](https://mozilla.github.io/pdf.js/) and [pdf-li
 - `src/lib/files.ts`: stored PDFs and template images
 - `src/views/Sidebar.tsx`, `src/views/Trash.tsx`: page sidebar and outline, trash
 - `src/lib/geometry.ts`: lasso, transforms, partial erase, shape recognition, scribble detection
+- `src/lib/ocr.ts`, `src/lib/search.ts`, `src/views/FindBar.tsx`: handwriting recognition, search and the find bar

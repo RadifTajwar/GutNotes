@@ -7,6 +7,9 @@ import { Menu, Modal } from '../components/Modal'
 import { PaperPreview } from '../components/PaperPreview'
 import { IconFolder, IconMore, IconPlus, IconSearch, IconTrash, Logo } from '../components/Icons'
 import { download } from '../lib/export'
+import { searchAll, type NotebookResult } from '../lib/search'
+import { getOcrLang, setOcrLang } from '../lib/ocr'
+import { FIND_KEY, LanguageDialog } from './Editor'
 import { exportBackup, importBackup, importImagesNotebook, importPdfNotebook, mergeNotebooks } from '../lib/importers'
 
 export const COVERS = ['#1f6f62', '#2f4b7c', '#b4543a', '#d9a441', '#6b4f8a', '#3d7d3a', '#c45a7a', '#4a4f57']
@@ -19,6 +22,7 @@ type Dialog =
   | { kind: 'delete'; item: Notebook | Folder; type: 'folder' | 'notebook' }
   | { kind: 'merge'; item: Notebook }
   | { kind: 'message'; title: string; text: string }
+  | { kind: 'language' }
   | null
 
 function useLibraryData() {
@@ -102,7 +106,29 @@ export function Library({ folderId }: { folderId: string | null }) {
     : notebooks.filter((n) => n.folderId === folderId)
   ).sort((a, b) => b.updatedAt - a.updatedAt)
 
-  const empty = loaded && shownFolders.length === 0 && shownNotebooks.length === 0
+  // Content search: typed text, PDF text and recognised handwriting in every notebook.
+  const [results, setResults] = useState<NotebookResult[] | null>(null)
+  useEffect(() => {
+    if (!q) {
+      setResults(null)
+      return
+    }
+    const signal = { cancelled: false }
+    const timer = window.setTimeout(async () => {
+      const r = await searchAll(q, signal)
+      if (!signal.cancelled) setResults(r.filter((x) => x.hits.length))
+    }, 250)
+    return () => {
+      signal.cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [q, notebooks])
+  const openHit = (nb: Notebook, pageId?: string) => {
+    sessionStorage.setItem(FIND_KEY, query.trim())
+    go.notebook(nb.id, pageId)
+  }
+
+  const empty = loaded && shownFolders.length === 0 && shownNotebooks.length === 0 && !results?.length
 
   return (
     <div className="library">
@@ -137,6 +163,7 @@ export function Library({ folderId }: { folderId: string | null }) {
                 { label: 'Import images…', onSelect: () => pick('images') },
                 { label: 'Back up everything', onSelect: backup },
                 { label: 'Restore from backup…', onSelect: () => pick('backup') },
+                { label: 'Handwriting recognition…', onSelect: () => setDialog({ kind: 'language' }) },
               ]}
             />
           )}
@@ -217,6 +244,45 @@ export function Library({ folderId }: { folderId: string | null }) {
         ))}
       </div>
 
+      {q && results && results.length > 0 && (
+        <section className="search-results" aria-label="Matches inside notebooks">
+          <h3>Inside notebooks</h3>
+          {results.map((r) => (
+            <div key={r.notebook.id} className="sr-notebook">
+              <button className="sr-title" onClick={() => openHit(r.notebook)}>
+                {r.notebook.title} <span className="muted">· {r.hits.length} {r.hits.length === 1 ? 'match' : 'matches'}</span>
+              </button>
+              {r.hits.slice(0, 5).map((h, i) => (
+                <button key={i} className="sr-hit" onClick={() => openHit(r.notebook, h.pageId)}>
+                  <span className="sr-page">
+                    Page {h.pageIndex + 1}
+                    {h.source === 'ink' ? ' · ink' : h.source === 'pdf' ? ' · PDF' : ''}
+                  </span>
+                  <span className="sr-snip">
+                    <Highlight text={h.snippet} q={query.trim()} />
+                  </span>
+                </button>
+              ))}
+              {r.hits.length > 5 && (
+                <button className="sr-hit muted" onClick={() => openHit(r.notebook, r.hits[5].pageId)}>
+                  {r.hits.length - 5} more…
+                </button>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
+
+      {dialog?.kind === 'language' && (
+        <LanguageDialog
+          value={getOcrLang()}
+          onClose={() => setDialog(null)}
+          onPick={(l) => {
+            setOcrLang(l)
+            setDialog(null)
+          }}
+        />
+      )}
       {dialog?.kind === 'newNotebook' && (
         <NewNotebookDialog
           onClose={() => setDialog(null)}
@@ -555,4 +621,19 @@ function MoveDialog(props: {
       </div>
     </Modal>
   )
+}
+
+/** Marks every case-insensitive occurrence of q in text. */
+function Highlight({ text, q }: { text: string; q: string }) {
+  if (!q) return <>{text}</>
+  const parts: React.ReactNode[] = []
+  const lower = text.toLowerCase()
+  const ql = q.toLowerCase()
+  let at = 0
+  for (let i = lower.indexOf(ql); i >= 0; i = lower.indexOf(ql, i + ql.length)) {
+    parts.push(text.slice(at, i), <mark key={i}>{text.slice(i, i + q.length)}</mark>)
+    at = i + q.length
+  }
+  parts.push(text.slice(at))
+  return <>{parts}</>
 }
