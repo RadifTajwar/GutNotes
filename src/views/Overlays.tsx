@@ -132,6 +132,7 @@ export function SelectionFrame(props: {
   onLock?: () => void
   onElement?: () => void
   onCard?: () => void
+  onAi?: () => void
 }) {
   const { box, zoom } = props
   const pad = 6
@@ -157,6 +158,7 @@ export function SelectionFrame(props: {
         <button onClick={() => props.onAction('front')}>To front</button>
         <button onClick={() => props.onAction('back')}>To back</button>
         <button onClick={props.onLink}>Link</button>
+        {props.onAi && <button className="ai-btn" onClick={props.onAi} title="Ask AI, convert math, rewrite">✦ AI</button>}
         {props.onToText && <button onClick={props.onToText}>To text</button>}
         {props.onElement && <button onClick={props.onElement} title="Save as a reusable element">Element</button>}
         {props.onCard && <button onClick={props.onCard} title="Make a flashcard from this">Flashcard</button>}
