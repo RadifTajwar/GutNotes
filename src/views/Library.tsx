@@ -10,6 +10,7 @@ import { checkLock, makeLock, markUnlocked } from '../lib/lock'
 import { PasswordDialog } from '../components/PasswordDialog'
 import { download } from '../lib/export'
 import { createPlanner } from '../lib/planner'
+import { nextTheme, themeLabel } from '../lib/theme'
 import { searchAll, type NotebookResult } from '../lib/search'
 import { getOcrLang, setOcrLang } from '../lib/ocr'
 import { FIND_KEY, LanguageDialog } from './Editor'
@@ -229,6 +230,7 @@ export function Library({ folderId }: { folderId: string | null }) {
                 { label: 'Back up everything', onSelect: backup },
                 { label: 'Restore from backup…', onSelect: () => pick('backup') },
                 { label: 'Handwriting recognition…', onSelect: () => setDialog({ kind: 'language' }) },
+                { label: themeLabel(), onSelect: nextTheme },
               ]}
             />
           )}

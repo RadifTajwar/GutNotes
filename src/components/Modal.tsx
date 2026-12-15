@@ -9,7 +9,7 @@ export function Modal(props: { title: string; onClose: () => void; children: Rea
   }, [onClose])
   return (
     <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-label={props.title}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={props.title}>
         <h2>{props.title}</h2>
         <div className="modal-body">{props.children}</div>
         {props.footer && <div className="modal-footer">{props.footer}</div>}
@@ -28,10 +28,11 @@ export function Menu(props: { items: { label: string; danger?: boolean; onSelect
     }
   })
   return (
-    <div className="menu" onPointerDown={(e) => e.stopPropagation()}>
+    <div className="menu" role="menu" onPointerDown={(e) => e.stopPropagation()}>
       {props.items.map((it) => (
         <button
           key={it.label}
+          role="menuitem"
           className={it.danger ? 'danger' : ''}
           onClick={() => {
             props.onClose()

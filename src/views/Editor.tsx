@@ -20,6 +20,7 @@ import { PaperPreview } from '../components/PaperPreview'
 import { IconBack, IconMinus, IconMore, IconPages, IconPlus, IconRedo, IconSearch, IconStylus, IconUndo, IconEye, IconPresent, IconMic, IconTimer } from '../components/Icons'
 import { AudioPanel, CardEditor, Recorder, StudyDialog, TabStrip, TimeKeeper, readPosition, savePosition, type Playback } from './Widgets'
 import { renderPage } from '../lib/render'
+import { nextTheme, themeLabel } from '../lib/theme'
 import { FindBar } from './FindBar'
 import {
   ElementsPanel, nearRuler, normalizeClip, saveElement, snapToRuler, StickyLayer, STICKY_COLORS, TapeLayer, Ruler, ZoomWindow,
@@ -224,6 +225,9 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const [seek, setSeek] = useState<{ id: string; at: number } | null>(null)
   const [cardDraft, setCardDraft] = useState<Partial<Flashcard> | null>(null)
   const [studyOpen, setStudyOpen] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
+  /** A stylus button (S Pen, eraser end) turns the pen into an eraser for that stroke. */
+  const stylusErase = useRef(false)
 
   const scrollerRef = useRef<HTMLDivElement>(null)
   const stackRef = useRef<HTMLDivElement>(null)
@@ -1002,7 +1006,9 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       gesture.current = { kind: 'pan', pointerId: e.pointerId, x: e.clientX, y: e.clientY }
       return
     }
-    if (tool === 'eraser') {
+    // Barrel button or the eraser end of a stylus erases.
+    stylusErase.current = e.pointerType === 'pen' && (e.button === 5 || e.button === 2 || (e.buttons & 32) !== 0)
+    if (tool === 'eraser' || stylusErase.current) {
       const before = new Map<string, Page>()
       gesture.current = { kind: 'erase', pointerId: e.pointerId, before }
       eraseAt(e.clientX, e.clientY, before)
@@ -1121,7 +1127,23 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const onPointerMove = (e: React.PointerEvent) => {
     const g = gesture.current
     if (e.pointerType === 'touch' && touches.current.has(e.pointerId)) touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
-    if (!g) return
+    if (!g) {
+      // Pen hover: show where the stroke will land before the tip touches.
+      if (e.pointerType === 'pen' && e.buttons === 0 && (tool === 'pen' || tool === 'highlighter')) {
+        const pid = pageAt(e.clientX, e.clientY)
+        handles.current.forEach((_, id) => id !== pid && clearLive(id))
+        const lc = pid && liveCtx(pid)
+        if (lc && pid) {
+          const [hx, hy] = toPage(pid, e.clientX, e.clientY)
+          lc.ctx.fillStyle = tool === 'highlighter' ? settings.hlColor : settings.penColor
+          lc.ctx.globalAlpha = 0.55
+          lc.ctx.beginPath()
+          lc.ctx.arc(hx, hy, Math.max(1.5, (tool === 'highlighter' ? SIZES.highlighter[settings.sizeIdx.highlighter] : SIZES.pen[settings.sizeIdx.pen]) / 2), 0, Math.PI * 2)
+          lc.ctx.fill()
+        }
+      }
+      return
+    }
     const scroller = scrollerRef.current!
     if (g.kind === 'pinch') {
       if (touches.current.size < 2) return
@@ -1357,6 +1379,40 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       if (mod && k === 'f') {
         e.preventDefault()
         setFindOpen(true)
+      } else if (mod && k === 'a') {
+        e.preventDefault()
+        const page = pagesRef.current[currentPageRef.current]
+        if (page) {
+          const sel = emptySel(page.id)
+          page.strokes.forEach((x) => !x.locked && sel.strokes.add(x.id))
+          page.texts?.forEach((x) => sel.texts.add(x.id))
+          page.images?.forEach((x) => !x.locked && sel.images.add(x.id))
+          setToolState('lasso')
+          setSelection(selCount(sel) ? sel : null)
+        }
+      } else if (mod && k === 'p') {
+        e.preventDefault()
+        void runExport('print')
+      } else if (mod && e.shiftKey && k === 'e') {
+        e.preventDefault()
+        void runExport('pdf')
+      } else if (e.altKey && k === 'n') {
+        e.preventDefault()
+        addPage()
+      } else if (!mod && (e.key === 'Home' || e.key === 'End')) {
+        e.preventDefault()
+        const list = pagesRef.current
+        const target = e.key === 'Home' ? list[0] : list[list.length - 1]
+        if (target) scrollToPage(target.id)
+      } else if (!mod && e.key === '?') {
+        setHelpOpen(true)
+      } else if (!mod && e.key === '\\') {
+        set({ toolbarHidden: !settings.toolbarHidden })
+      } else if (!mod && k === 'r' && !e.shiftKey) {
+        const r = scrollerRef.current?.getBoundingClientRect()
+        setRuler((v) => (v || !r ? null : { cx: r.left + r.width / 2, cy: r.top + r.height / 2, angle: 0 }))
+      } else if (!mod && k === 'm') {
+        setAudioOpen((v) => !v)
       } else if (mod && k === 'z') {
         e.preventDefault()
         if (e.shiftKey) redo()
@@ -1394,7 +1450,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         const next = pagesRef.current[Math.min(pagesRef.current.length - 1, Math.max(0, currentPageRef.current + dir))]
         if (next) scrollToPage(next.id)
       } else if (!mod) {
-        const keys: Record<string, Tool> = { p: 'pen', h: 'highlighter', e: 'eraser', l: 'lasso', s: 'shape', t: 'text', k: 'laser' }
+        const keys: Record<string, Tool> = { p: 'pen', h: 'highlighter', e: 'eraser', l: 'lasso', s: 'shape', t: 'text', k: 'laser', g: 'tape', v: 'hand' }
         if (keys[k]) setTool(keys[k])
         else if (e.key === ' ') {
           spaceDown.current = true
@@ -1673,6 +1729,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         {nb && (
           <input
             className="title-input"
+            aria-label="Notebook title"
             defaultValue={nb.title}
             key={nb.id}
             onBlur={(e) => {
@@ -1757,6 +1814,8 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                   label: `Handwriting recognition: ${OCR_LANGUAGES.find((l) => l.id === ocrLang)?.label ?? ocrLang}…`,
                   onSelect: () => setLangDialog(true),
                 },
+                { label: themeLabel(), onSelect: nextTheme },
+                { label: 'Keyboard shortcuts (?)', onSelect: () => setHelpOpen(true) },
                 { label: 'Export as PDF', onSelect: () => void runExport('pdf') },
                 { label: 'Save this page as image', onSelect: () => void runExport('image') },
                 { label: 'Print…', onSelect: () => void runExport('print') },
@@ -1816,7 +1875,12 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
           />
         )}
         <div className="ed-main">
-          {!readOnly && !presenting && (
+          {!readOnly && !presenting && settings.toolbarHidden && (
+            <button className={`toolbar-tab pos-${settings.toolbarPos}`} onClick={() => set({ toolbarHidden: false })}>
+              Show tools
+            </button>
+          )}
+          {!readOnly && !presenting && !settings.toolbarHidden && (
             <Toolbar
               tool={tool}
               setTool={setTool}
@@ -2036,6 +2100,20 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         pickNotebook.onPick(n)
       }} />}
       {prompt && <PromptDialog {...prompt} onClose={() => setPrompt(null)} />}
+      {helpOpen && (
+        <Modal title="Keyboard shortcuts" onClose={() => setHelpOpen(false)}>
+          <table className="shortcut-table">
+            <tbody>
+              {SHORTCUTS.map(([k, v]) => (
+                <tr key={k}>
+                  <td>{k}</td>
+                  <td>{v}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Modal>
+      )}
       {cardDraft && (
         <CardEditor
           initial={cardDraft}
@@ -2281,3 +2359,24 @@ function replayPage(p: Page, pb: Playback): Page {
   replayCache.set(p, { at, page })
   return page
 }
+
+const SHORTCUTS: [string, string][] = [
+  ['P / H / E / L / S / T', 'Pen, highlighter, eraser, lasso, shapes, text'],
+  ['K / G / V', 'Laser pointer, tape, hand'],
+  ['R', 'Show or hide the ruler'],
+  ['M', 'Audio recordings'],
+  ['\\', 'Hide or show the toolbar'],
+  ['Hold Space', 'Pan with the mouse'],
+  ['Ctrl/Cmd + Z, Shift + Z', 'Undo, redo'],
+  ['Ctrl/Cmd + A', 'Select everything on the page'],
+  ['Ctrl/Cmd + C / X / V / D', 'Copy, cut, paste, duplicate'],
+  ['Delete', 'Delete the selection'],
+  ['Ctrl/Cmd + F', 'Find in this notebook'],
+  ['Ctrl/Cmd + = / -', 'Zoom in, out'],
+  ['Page Up / Page Down', 'Previous, next page'],
+  ['Home / End', 'First, last page'],
+  ['Alt + N', 'Add a page after this one'],
+  ['Ctrl/Cmd + P', 'Print'],
+  ['Ctrl/Cmd + Shift + E', 'Export as PDF'],
+  ['?', 'This list'],
+]
