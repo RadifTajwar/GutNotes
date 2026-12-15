@@ -32,11 +32,20 @@ let running: Promise<void> | null = null
 let again = false
 let onUnauthorized: (() => void) | null = null
 
+const pushedListeners = new Set<() => void>()
+/** Fires after local changes reached the server (used to nudge live collaborators). */
+export function onPushed(fn: () => void) {
+  pushedListeners.add(fn)
+  return () => void pushedListeners.delete(fn)
+}
+let pushedSomething = false
+
 async function push() {
   for (;;) {
     const { batch, remaining } = await collectOutbox(MAX_ITEMS, MAX_BYTES)
     if (!batch.length) return
     await api('/sync/push', { method: 'POST', body: { items: batch.map((b) => b.item) } })
+    pushedSomething = true
     await ackOutbox(batch.map((b) => b.entry))
     if (!remaining) return
   }
@@ -63,6 +72,10 @@ async function cycle() {
     if (await uploadFiles().catch(() => false)) {
       await push()
       again = true // more files may be waiting
+    }
+    if (pushedSomething) {
+      pushedSomething = false
+      pushedListeners.forEach((f) => f())
     }
     void maybeAutoBackup()
     void checkInbox()

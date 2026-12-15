@@ -187,3 +187,31 @@ test('share links, shared with me, comments, settings sync', async () => {
   const pull = await owner.req('GET', '/api/sync/pull?since=0')
   assert.equal(pull.body.items.find((i: any) => i.id === 'prefs').data['gutnotes.theme'], 'dark')
 })
+
+test('edit links merge ink into the owner page', async () => {
+  const owner = new Client()
+  await owner.login('jo@example.com', 'Jo')
+  const editor = new Client()
+  await editor.login('kai@example.com', 'Kai')
+  await owner.req('POST', '/api/sync/push', {
+    items: [
+      { kind: 'notebook', id: 'en1', updatedAt: 1, deleted: false, data: { id: 'en1', title: 'Group work', pageIds: ['ep1'] } },
+      { kind: 'page', id: 'ep1', updatedAt: 1, deleted: false, data: { id: 'ep1', notebookId: 'en1', template: 'blank', paperColor: 'white', strokes: [{ id: 'o1' }] } },
+    ],
+  })
+  const token = (await owner.req('POST', '/api/share', { notebookId: 'en1' })).body.token
+  const stroke = { id: 'k1', tool: 'pen', color: '#000', size: 2, pressure: false, points: [[1, 2, 0.5], [3, 4, 0.5]] }
+  assert.equal((await editor.req('POST', `/api/share/${token}/edit`, { pageId: 'ep1', add: [stroke] })).status, 403, 'view links are read-only')
+  const s = await owner.req('POST', '/api/share', { notebookId: 'en1', allowEdit: true })
+  assert.equal(s.body.allowEdit, true)
+  assert.equal((await new Client().req('POST', `/api/share/${token}/edit`, { pageId: 'ep1', add: [stroke] })).status, 401)
+  assert.equal((await editor.req('POST', `/api/share/${token}/edit`, { pageId: 'nope', add: [stroke] })).status, 404)
+  assert.equal((await editor.req('POST', `/api/share/${token}/edit`, { pageId: 'ep1', add: [{ ...stroke, points: [] }] })).status, 400)
+  assert.equal((await editor.req('POST', `/api/share/${token}/edit`, { pageId: 'ep1', add: [stroke], remove: ['o1'] })).status, 200)
+  const pull = await owner.req('GET', '/api/sync/pull?since=0')
+  const page = pull.body.items.find((i: any) => i.id === 'ep1').data
+  assert.deepEqual(page.strokes.map((x: any) => x.id), ['k1'])
+  assert.deepEqual(page.removedStrokeIds, ['o1'])
+  assert.equal((await editor.req('GET', `/api/share/${token}`)).body.allowEdit, true)
+  assert.equal((await editor.req('POST', '/api/live/ticket', { notebookId: 'en1', token })).body.enabled, false, 'no relay configured in tests')
+})

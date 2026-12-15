@@ -515,3 +515,10 @@ textarea.text-input { width: 100%; resize: vertical; font: inherit; }
 }
 .backup-list { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; max-height: 260px; overflow-y: auto; }
 .backup-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
+.live-cursor { position: absolute; z-index: 8; pointer-events: none; transform: translate(-1px, -1px); transition: left 80ms linear, top 80ms linear; }
+.live-cursor span { position: absolute; left: 14px; top: 12px; padding: 1px 6px; border-radius: 6px; color: #fff; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.live-peers { display: flex; margin: 0 6px; }
+.live-peers span { display: grid; place-items: center; width: 26px; height: 26px; margin-left: -6px; border-radius: 50%; border: 2px solid var(--surface); color: #fff; font-size: 12px; font-weight: 800; }
+.live-peers span.more { background: var(--muted); }
+.shared-draw { position: absolute; inset: 0; z-index: 5; touch-action: none; cursor: crosshair; }
+.shared-draw.erase { cursor: cell; }

@@ -1,0 +1,1 @@
+ALTER TABLE "shares" ADD COLUMN "allow_edit" boolean DEFAULT false NOT NULL;

@@ -53,6 +53,8 @@ export const shares = pgTable(
     notebookId: text('notebook_id').notNull(),
     allowCopy: boolean('allow_copy').notNull().default(true),
     allowComments: boolean('allow_comments').notNull().default(true),
+    /** Signed-in people with the link can draw on the pages too. */
+    allowEdit: boolean('allow_edit').notNull().default(false),
     revoked: boolean('revoked').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },

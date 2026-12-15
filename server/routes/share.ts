@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono'
-import { and, asc, desc, eq, inArray } from 'drizzle-orm'
-import { randomBytes } from 'node:crypto'
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
+import { createHash, createHmac, randomBytes } from 'node:crypto'
+import { env } from '../env.js'
 import { z } from 'zod'
 import { nanoid } from 'nanoid'
 import { db, schema } from '../db/client.js'
@@ -90,10 +91,17 @@ export const share = new Hono<AppEnv>()
 share.post(
   '/',
   requireAuth,
-  json(z.object({ notebookId: z.string().min(1).max(64), allowCopy: z.boolean().optional(), allowComments: z.boolean().optional() })),
+  json(
+    z.object({
+      notebookId: z.string().min(1).max(64),
+      allowCopy: z.boolean().optional(),
+      allowComments: z.boolean().optional(),
+      allowEdit: z.boolean().optional(),
+    }),
+  ),
   async (c) => {
     const userId = c.get('session').userId
-    const { notebookId, allowCopy, allowComments } = c.req.valid('json')
+    const { notebookId, allowCopy, allowComments, allowEdit } = c.req.valid('json')
     const nb = await notebookOf(userId, notebookId)
     if (!nb) return c.json({ error: 'Sync this notebook first, then share it' }, 404)
     if (nb.lock) return c.json({ error: 'Locked notebooks cannot be shared' }, 403)
@@ -103,7 +111,11 @@ share.post(
       .from(schema.shares)
       .where(and(eq(schema.shares.userId, userId), eq(schema.shares.notebookId, notebookId), eq(schema.shares.revoked, false)))
     if (cur) {
-      const next = { allowCopy: allowCopy ?? cur.allowCopy, allowComments: allowComments ?? cur.allowComments }
+      const next = {
+        allowCopy: allowCopy ?? cur.allowCopy,
+        allowComments: allowComments ?? cur.allowComments,
+        allowEdit: allowEdit ?? cur.allowEdit,
+      }
       await d.update(schema.shares).set(next).where(eq(schema.shares.token, cur.token))
       return c.json({ ...cur, ...next })
     }
@@ -113,6 +125,7 @@ share.post(
       notebookId,
       allowCopy: allowCopy ?? true,
       allowComments: allowComments ?? true,
+      allowEdit: allowEdit ?? false,
     }
     await d.insert(schema.shares).values(row)
     return c.json(row)
@@ -124,7 +137,13 @@ share.get('/mine', requireAuth, async (c) => {
   const userId = c.get('session').userId
   const d = await db()
   const mine = await d
-    .select({ token: schema.shares.token, notebookId: schema.shares.notebookId, allowCopy: schema.shares.allowCopy, allowComments: schema.shares.allowComments })
+    .select({
+      token: schema.shares.token,
+      notebookId: schema.shares.notebookId,
+      allowCopy: schema.shares.allowCopy,
+      allowComments: schema.shares.allowComments,
+      allowEdit: schema.shares.allowEdit,
+    })
     .from(schema.shares)
     .where(and(eq(schema.shares.userId, userId), eq(schema.shares.revoked, false)))
   const visited = await d
@@ -187,6 +206,8 @@ share.get('/:token', async (c) => {
     ownerName: owner?.name ?? 'Someone',
     allowCopy: sh.allowCopy,
     allowComments: sh.allowComments,
+    allowEdit: sh.allowEdit,
+    live: !!(env.REALTIME_URL && env.REALTIME_SECRET),
     isOwner: s?.userId === sh.userId,
     signedIn: !!s,
   })
@@ -204,6 +225,97 @@ share.get('/:token/file', async (c) => {
   const url = await signedGetUrl(sh.userId, key)
   if (!url) return c.json({ error: 'Not found' }, 404)
   return c.json({ url })
+})
+
+// ---------------- editing together ----------------
+
+const point = z.tuple([z.number(), z.number(), z.number()])
+const strokeIn = z.object({
+  id: z.string().min(1).max(64).regex(/^[\w-]+$/),
+  tool: z.enum(['pen', 'highlighter']),
+  color: z.string().max(32),
+  size: z.number().min(0.5).max(80),
+  pressure: z.boolean(),
+  points: z.array(point).min(1).max(5000),
+  t: z.number().optional(),
+})
+
+/**
+ * Someone with an edit link adds or erases ink. The change is merged into the
+ * owner's page on the server (the same merge as sync), so it reaches the
+ * owner's devices on their next pull even if they're offline now.
+ */
+share.post(
+  '/:token/edit',
+  requireAuth,
+  json(z.object({ pageId: z.string().min(1).max(64), add: z.array(strokeIn).max(50).default([]), remove: z.array(z.string().max(64)).max(200).default([]) })),
+  async (c) => {
+    const sh = await liveShare(c.req.param('token'))
+    if (!sh || !sh.allowEdit) return c.json({ error: 'This link does not allow editing' }, 403)
+    const { pageId, add, remove } = c.req.valid('json')
+    const nb = await notebookOf(sh.userId, sh.notebookId)
+    if (!nb || nb.lock || nb.trashedAt || !(nb.pageIds ?? []).includes(pageId)) return c.json({ error: 'Page not found' }, 404)
+    let ok = false
+    await (await db()).transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${sh.userId}))`)
+      const [row] = await tx
+        .select()
+        .from(schema.items)
+        .where(and(eq(schema.items.userId, sh.userId), eq(schema.items.id, pageId), eq(schema.items.kind, 'page')))
+      if (!row || row.deleted || !row.data) return
+      const data = row.data as { strokes?: { id: string }[]; removedStrokeIds?: string[] }
+      const gone = new Set(remove)
+      const have = new Set((data.strokes ?? []).map((s) => s.id))
+      const strokes = [...(data.strokes ?? []).filter((s) => !gone.has(s.id)), ...add.filter((s) => !have.has(s.id) && !gone.has(s.id))]
+      const removed = [...new Set([...(data.removedStrokeIds ?? []), ...remove])]
+      await tx
+        .update(schema.items)
+        .set({ data: { ...data, strokes, removedStrokeIds: removed }, updatedAt: Math.max(Date.now(), row.updatedAt + 1), seq: sql`nextval('item_seq')` })
+        .where(and(eq(schema.items.userId, sh.userId), eq(schema.items.id, pageId)))
+      ok = true
+    })
+    if (!ok) return c.json({ error: 'Page not found' }, 404)
+    return c.json({ ok: true })
+  },
+)
+
+/**
+ * A short-lived signed ticket to join a notebook's live room on the relay
+ * (realtime-worker/). The owner gets one for any shared notebook; others need
+ * a live share link.
+ */
+export const live = new Hono<AppEnv>()
+live.post('/ticket', json(z.object({ notebookId: z.string().min(1).max(64), token: z.string().max(64).optional() })), async (c) => {
+  if (!env.REALTIME_URL || !env.REALTIME_SECRET) return c.json({ enabled: false })
+  const { notebookId, token } = c.req.valid('json')
+  const s = await readSession(c)
+  let ownerId: string
+  let canEdit = false
+  if (token) {
+    const sh = await liveShare(token)
+    if (!sh || sh.notebookId !== notebookId) return c.json({ error: 'Not found' }, 404)
+    ownerId = sh.userId
+    canEdit = sh.allowEdit && !!s
+  } else {
+    if (!s) return c.json({ error: 'Not signed in' }, 401)
+    const d = await db()
+    const [sh] = await d
+      .select()
+      .from(schema.shares)
+      .where(and(eq(schema.shares.userId, s.userId), eq(schema.shares.notebookId, notebookId), eq(schema.shares.revoked, false)))
+    if (!sh) return c.json({ enabled: false }) // not shared: nobody else to see
+    ownerId = s.userId
+    canEdit = true
+  }
+  let name = 'Guest'
+  if (s) {
+    const [me] = await (await db()).select({ name: schema.users.name, email: schema.users.email }).from(schema.users).where(eq(schema.users.id, s.userId))
+    name = me?.name || me?.email.split('@')[0] || 'Someone'
+  }
+  const room = createHash('sha256').update(`${ownerId}:${notebookId}`).digest('hex').slice(0, 32)
+  const body = Buffer.from(JSON.stringify({ room, name, uid: s?.userId ?? `guest-${randomBytes(4).toString('hex')}`, edit: canEdit, exp: Date.now() + 2 * 60 * 1000 })).toString('base64url')
+  const sig = createHmac('sha256', env.REALTIME_SECRET).update(body).digest('base64url')
+  return c.json({ enabled: true, url: `${env.REALTIME_URL.replace(/\/$/, '')}/room/${room}`, ticket: `${body}.${sig}` })
 })
 
 // ---------------- comments ----------------

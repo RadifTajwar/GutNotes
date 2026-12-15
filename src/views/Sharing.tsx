@@ -22,6 +22,7 @@ interface ShareInfo {
   token: string
   allowCopy: boolean
   allowComments: boolean
+  allowEdit: boolean
 }
 
 export const shareUrl = (token: string) => `${location.origin}${location.pathname}#/s/${token}`
@@ -102,6 +103,10 @@ export function ShareDialog({ nb, onClose }: { nb: Notebook; onClose: () => void
           <label className="opt-check">
             <input type="checkbox" checked={info.allowComments} disabled={busy} onChange={(e) => void save({ allowComments: e.target.checked })} />
             Viewers who are signed in can comment
+          </label>
+          <label className="opt-check">
+            <input type="checkbox" checked={info.allowEdit} disabled={busy} onChange={(e) => void save({ allowEdit: e.target.checked })} />
+            Viewers who are signed in can write on it with you
           </label>
           <label className="opt-check">
             <input type="checkbox" checked={info.allowCopy} disabled={busy} onChange={(e) => void save({ allowCopy: e.target.checked })} />
@@ -332,5 +337,42 @@ export function CommentPrompt({ onSubmit, onClose }: { onSubmit: (text: string) 
         onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && submit()}
       />
     </Modal>
+  )
+}
+
+/** Other people's pointers on one page. */
+export function LiveCursors({ pageId, live, zoom }: { pageId: string; live: import('../lib/live').Live; zoom: number }) {
+  return (
+    <>
+      {Object.entries(live.cursors)
+        .filter(([, c]) => c.pageId === pageId)
+        .map(([id, c]) => {
+          const peer = live.peers.find((p) => p.id === id)
+          if (!peer) return null
+          return (
+            <div key={id} className="live-cursor" style={{ left: c.x * zoom, top: c.y * zoom, color: peer.color }}>
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M1 1l5 14 2-6 6-2z" fill="currentColor" stroke="#fff" strokeWidth="1.2" />
+              </svg>
+              <span style={{ background: peer.color }}>{peer.name}</span>
+            </div>
+          )
+        })}
+    </>
+  )
+}
+
+/** Small avatars of who else is in the notebook right now. */
+export function LivePeers({ live }: { live: import('../lib/live').Live }) {
+  if (!live.peers.length) return null
+  return (
+    <div className="live-peers" aria-label={`${live.peers.length} other ${live.peers.length === 1 ? 'person' : 'people'} here`}>
+      {live.peers.slice(0, 5).map((p) => (
+        <span key={p.id} title={`${p.name}${p.edit ? '' : ' (viewing)'}`} style={{ background: p.color }}>
+          {p.name.trim()[0]?.toUpperCase() ?? '?'}
+        </span>
+      ))}
+      {live.peers.length > 5 && <span className="more">+{live.peers.length - 5}</span>}
+    </div>
   )
 }

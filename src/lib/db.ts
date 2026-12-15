@@ -331,6 +331,17 @@ export async function applyRemote(items: SyncItem[]) {
   await tx.done
   for (const r of settings) settingsHandler?.(r.id, (await getSettings(r.id)) ?? null)
   notify()
+  remoteListeners.forEach((fn) => fn(items))
+}
+
+const remoteListeners = new Set<(items: SyncItem[]) => void>()
+/** Fires after records from the server (other devices, collaborators) were written locally. */
+export function onRemoteChange(fn: (items: SyncItem[]) => void) {
+  remoteListeners.add(fn)
+  return () => void remoteListeners.delete(fn)
+}
+export async function getPage(id: string) {
+  return (await db()).get('pages', id)
 }
 
 let settingsHandler: ((id: string, data: Record<string, unknown> | null) => void) | null = null

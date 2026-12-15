@@ -30,6 +30,10 @@ const schema = z.object({
   INBOUND_DOMAIN: z.string().optional(),
   /** Shared secret the Email Worker sends with each delivery. At least 32 characters. */
   INBOUND_SECRET: z.string().min(32).optional(),
+  /** Live collaboration relay (realtime-worker/ on Cloudflare), e.g. wss://gutnotes-live.you.workers.dev */
+  REALTIME_URL: z.string().optional(),
+  /** Shared with the relay to sign join tickets. At least 32 characters. */
+  REALTIME_SECRET: z.string().min(32).optional(),
 })
 
 const parsed = schema.parse(process.env)
