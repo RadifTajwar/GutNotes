@@ -36,6 +36,13 @@
       "when": 1797353887815,
       "tag": "0004_teams",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797358684085,
+      "tag": "0005_api_tokens",
+      "breakpoints": true
     }
   ]
 }

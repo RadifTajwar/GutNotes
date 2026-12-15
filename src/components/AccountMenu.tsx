@@ -4,6 +4,7 @@ import { deleteAccount, signOut, type User } from '../lib/auth'
 import { syncNow, useSyncStatus } from '../lib/sync'
 import { Modal } from './Modal'
 import { EmailInDialog } from './EmailInDialog'
+import { AssistantDialog } from './AssistantDialog'
 
 function ago(t: number | null) {
   if (!t) return 'not yet'
@@ -17,7 +18,7 @@ function ago(t: number | null) {
 export function AccountMenu({ user }: { user: User }) {
   const sync = useSyncStatus()
   const [open, setOpen] = useState(false)
-  const [confirm, setConfirm] = useState<null | 'signout' | 'delete' | 'emailin'>(null)
+  const [confirm, setConfirm] = useState<null | 'signout' | 'delete' | 'emailin' | 'assistant'>(null)
   const [busy, setBusy] = useState(false)
   const [, tick] = useState(0)
 
@@ -79,6 +80,14 @@ export function AccountMenu({ user }: { user: User }) {
           <button
             onClick={() => {
               setOpen(false)
+              setConfirm('assistant')
+            }}
+          >
+            {tr('AI assistant connector…')}
+          </button>
+          <button
+            onClick={() => {
+              setOpen(false)
               setConfirm('signout')
             }}
           >
@@ -97,6 +106,7 @@ export function AccountMenu({ user }: { user: User }) {
       )}
 
       {confirm === 'emailin' && <EmailInDialog onClose={() => setConfirm(null)} />}
+      {confirm === 'assistant' && <AssistantDialog onClose={() => setConfirm(null)} />}
       {confirm === 'signout' && (
         <Modal
           title={tr('Sign out')}

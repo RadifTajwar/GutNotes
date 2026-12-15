@@ -140,4 +140,10 @@ export const ROWS: Record<string, [string, string, string, string, string, strin
   Heading: ['Encabezado', 'Titre', 'Überschrift', 'Cabeçalho', 'শিরোনাম', 'शीर्षक', 'عنوان'],
   'Export as Markdown': ['Exportar como Markdown', 'Exporter en Markdown', 'Als Markdown exportieren', 'Exportar como Markdown', 'Markdown হিসেবে রপ্তানি', 'Markdown के रूप में निर्यात', 'تصدير بصيغة Markdown'],
   'Print or save as PDF…': ['Imprimir o guardar como PDF…', 'Imprimer ou enregistrer en PDF…', 'Drucken oder als PDF speichern…', 'Imprimir ou salvar como PDF…', 'প্রিন্ট বা PDF হিসেবে সংরক্ষণ…', 'प्रिंट करें या PDF सहेजें…', 'طباعة أو حفظ PDF…'],
+  // AI assistant connector
+  'AI assistant connector': ['Conector de asistente de IA', 'Connecteur d’assistant IA', 'KI-Assistent-Connector', 'Conector de assistente de IA', 'এআই সহকারী কানেক্টর', 'एआई सहायक कनेक्टर', 'موصل مساعد الذكاء الاصطناعي'],
+  'AI assistant connector…': ['Conector de asistente de IA…', 'Connecteur d’assistant IA…', 'KI-Assistent-Connector…', 'Conector de assistente de IA…', 'এআই সহকারী কানেক্টর…', 'एआई सहायक कनेक्टर…', 'موصل مساعد الذكاء الاصطناعي…'],
+  'Make a key': ['Crear una clave', 'Créer une clé', 'Schlüssel erstellen', 'Criar uma chave', 'কী তৈরি করুন', 'कुंजी बनाएँ', 'إنشاء مفتاح'],
+  'Read only': ['Solo lectura', 'Lecture seule', 'Nur lesen', 'Somente leitura', 'শুধু পড়া', 'केवल पढ़ें', 'قراءة فقط'],
+  Remove: ['Quitar', 'Retirer', 'Entfernen', 'Remover', 'সরান', 'हटाएँ', 'إزالة'],
 }

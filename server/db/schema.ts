@@ -191,3 +191,21 @@ export const teamNotebooks = pgTable(
   },
   (t) => [primaryKey({ columns: [t.teamId, t.token] }), index('team_notebooks_token').on(t.token)],
 )
+
+/** Personal access keys for the AI assistant connector (MCP). Only a hash is stored. */
+export const apiTokens = pgTable(
+  'api_tokens',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    /** Read-only keys can list, read and search, but not create or change notes. */
+    canWrite: boolean('can_write').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+  },
+  (t) => [index('api_tokens_user').on(t.userId)],
+)
