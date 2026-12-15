@@ -42,6 +42,8 @@ import { getFile, saveFile } from '../lib/files'
 import { attachAt, pruneLinks, routeConnectors, snapMove } from '../lib/diagram'
 import { hiddenLayers, isHidden, layerOrder, layerView, tagNew } from '../lib/layers'
 import { LayersPanel } from './LayersPanel'
+import { GalleryDialog } from './Gallery'
+import { templatePage } from '../lib/gallery'
 import { AiPanel, SpellMarks, type AiTab, type SelectionSnapshot, type SpellMark } from './AiPanel'
 import { canvasToImage, markdownToPlain, transcribe } from '../lib/ai'
 import { textToPages } from '../lib/office'
@@ -277,6 +279,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const [helpOpen, setHelpOpen] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
   const [layersOpen, setLayersOpen] = useState(false)
+  const [galleryOpen, setGalleryOpen] = useState(false)
   const [activeLayer, setActiveLayer] = useState('')
   const activeLayerRef = useRef('')
   activeLayerRef.current = activeLayer
@@ -2056,6 +2059,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                       { label: 'Insert PDF pages…', onSelect: () => pdfInput.current?.click() },
                     ]),
                 { label: 'Paper, size and template…', onSelect: () => setTemplateDialog(true) },
+                ...(nb?.kind === 'whiteboard' ? [] : [{ label: 'Insert template page…', onSelect: () => setGalleryOpen(true) }]),
                 { label: nb?.layers?.length ? `Layers (${nb.layers.length + 1})…` : 'Layers…', onSelect: () => setLayersOpen(true) },
                 ...(readClip() ? [{ label: 'Paste', onSelect: () => pasteClip(readClip()!) }] : []),
                 { label: 'New flashcard…', onSelect: () => setCardDraft({}) },
@@ -2348,6 +2352,16 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
               onJump={scrollToPage}
               onSpell={(pid, marks) => setSpellMarks((m) => ({ ...m, [pid]: marks }))}
               onClose={() => setAiOpen(false)}
+            />
+          )}
+          {galleryOpen && nb && (
+            <GalleryDialog
+              mode="insert"
+              onPick={(tpl) => {
+                setGalleryOpen(false)
+                void insertPages(currentPageRef.current + 1, [templatePage(tpl, nb.id)])
+              }}
+              onClose={() => setGalleryOpen(false)}
             />
           )}
           {layersOpen && nb && (

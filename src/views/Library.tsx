@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { GalleryDialog } from './Gallery'
+import { templatePage, type GalleryTemplate } from '../lib/gallery'
 import { getLang, LANGUAGES, setLang, t as tr } from '../lib/i18n'
 import * as store from '../lib/db'
 import { go } from '../lib/router'
@@ -69,6 +71,17 @@ export function Library({ folderId }: { folderId: string | null }) {
   const [filter, setFilter] = useState<'all' | 'favorites' | 'quick' | 'shared'>('all')
   const [cloudOpen, setCloudOpen] = useState(false)
   const [langOpen, setLangOpen] = useState(false)
+  const [galleryOpen, setGalleryOpen] = useState(false)
+  const fromTemplate = async (tpl: GalleryTemplate, count: number) => {
+    setGalleryOpen(false)
+    const nb = await store.createNotebook({ title: tpl.name, folderId, cover: '#1f6f62', template: 'blank', paperColor: 'white' })
+    const pages = Array.from({ length: count }, () => templatePage(tpl, nb.id))
+    const [first] = await store.getPages(nb)
+    await store.putPages(pages)
+    await store.updateNotebook({ ...nb, pageIds: pages.map((p) => p.id) })
+    if (first) await store.deletePage(first.id)
+    go.notebook(nb.id)
+  }
   const [sharedWithMe, setSharedWithMe] = useState<{ token: string; title: string; ownerName: string }[] | null>(null)
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -261,6 +274,7 @@ export function Library({ folderId }: { folderId: string | null }) {
                 { label: 'Notebook', onSelect: () => setDialog({ kind: 'newNotebook' }) },
                 { label: 'Whiteboard', onSelect: () => void newKind('whiteboard') },
                 { label: 'Text document', onSelect: () => void newKind('document') },
+                { label: 'Template gallery…', onSelect: () => setGalleryOpen(true) },
                 { label: 'Folder', onSelect: () => setDialog({ kind: 'newFolder' }) },
                 {
                   label: `Planner for ${new Date().getFullYear() + (new Date().getMonth() >= 10 ? 1 : 0)}`,
@@ -578,6 +592,7 @@ export function Library({ folderId }: { folderId: string | null }) {
           }}
         />
       )}
+      {galleryOpen && <GalleryDialog mode="new" onPick={(tpl, n) => void fromTemplate(tpl, n)} onClose={() => setGalleryOpen(false)} />}
       {langOpen && (
         <Modal title="Language" onClose={() => setLangOpen(false)}>
           <div className="lang-list">
