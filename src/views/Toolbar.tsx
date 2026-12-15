@@ -31,6 +31,23 @@ export interface ToolSettings {
   eraseHighlighterOnly: boolean
   /** Highlights over PDF or typed text snap to straight bars over the words. */
   hlFollowText: boolean
+  /** Pen line style. */
+  penDash: 'solid' | 'dash' | 'dot'
+  /** Pressure sensitivity 0..1, or null for the nib's default. */
+  penThin: number | null
+  /** Stabilisation 0..1, or null for the nib's default. */
+  penStab: number | null
+  /** Exact pen width from the thickness slider, or null to use the three size buttons. */
+  penWidth: number | null
+  /** Hand-drawn lines and shapes straighten as soon as they're drawn. */
+  autoShapes: boolean
+  /** Colours saved from the colour picker, shared by pen, highlighter and text. */
+  myColors: string[]
+  /** After erasing, switch back to the tool used before the eraser. */
+  eraserReturn: boolean
+  /** Text box alignment and list style for new and edited boxes. */
+  textAlign: 'left' | 'center' | 'right'
+  textList: 'none' | 'bullet' | 'number'
   textFont: TextBox['font']
   tapeColor: string
   /** Tools hidden from the toolbar. */
@@ -57,6 +74,15 @@ export const DEFAULT_SETTINGS: ToolSettings = {
   eraserMode: 'stroke',
   eraseHighlighterOnly: false,
   hlFollowText: true,
+  penDash: 'solid',
+  penThin: null,
+  penStab: null,
+  penWidth: null,
+  autoShapes: false,
+  myColors: [],
+  eraserReturn: false,
+  textAlign: 'left',
+  textList: 'none',
   textFont: 'sans',
   tapeColor: '#f2c14e',
   hiddenTools: [],
@@ -74,6 +100,8 @@ const SHAPES: { id: ShapeKind; label: string; icon: (p: object) => React.ReactNo
 ]
 
 export function Toolbar(props: {
+  /** Pick a colour from the page for the current tool. */
+  onEyedropper?: () => void
   tool: Tool
   setTool: (t: Tool) => void
   s: ToolSettings
@@ -92,6 +120,7 @@ export function Toolbar(props: {
   const [fontInput, setFontInput] = useState<HTMLInputElement | null>(null)
   const [menu, setMenu] = useState(false)
   const [customize, setCustomize] = useState(false)
+  const [penOpts, setPenOpts] = useState(false)
   const hide = (label: string) => s.hiddenTools.includes(label.replace(/ \(.*\)$/, ''))
   const colorKey = tool === 'highlighter' ? 'hlColor' : tool === 'text' ? 'textColor' : 'penColor'
   const colors = tool === 'highlighter' ? HIGHLIGHT_COLORS : PEN_COLORS
@@ -141,6 +170,49 @@ export function Toolbar(props: {
             <option value="brush">{tr('Brush')}</option>
             <option value="pencil">{tr('Pencil')}</option>
           </select>
+          <button
+            className={`size ${penOpts || s.penDash !== 'solid' || s.penWidth || s.penThin !== null || s.penStab !== null || s.autoShapes ? 'on' : ''}`}
+            title={tr('Pen settings')}
+            aria-label={tr('Pen settings')}
+            onClick={() => setPenOpts((v) => !v)}
+          >
+            ⚙
+          </button>
+          {penOpts && (
+            <Modal title="Pen settings" onClose={() => setPenOpts(false)} footer={<button className="btn primary" onClick={() => setPenOpts(false)}>{tr('Done')}</button>}>
+            <div className="pen-opts" role="group" aria-label={tr('Pen settings')}>
+              <div className="pen-row">
+                <span>{tr('Line style')}</span>
+              <div className="seg small line-style" aria-label={tr('Line style')}>
+                {(['solid', 'dash', 'dot'] as const).map((d) => (
+                  <button key={d} className={s.penDash === d ? 'on' : ''} title={tr(d === 'solid' ? 'Solid' : d === 'dash' ? 'Dashed' : 'Dotted')} onClick={() => set({ penDash: d })}>
+                    {d === 'solid' ? '—' : d === 'dash' ? '- -' : '···'}
+                  </button>
+                ))}
+              </div>
+              </div>
+              <label>
+                <span>{tr('Thickness')}</span>
+                <input type="range" min={0.5} max={24} step={0.5} value={s.penWidth ?? SIZES.pen[s.sizeIdx.pen]} onChange={(e) => set({ penWidth: Number(e.target.value) })} />
+                <output>{(s.penWidth ?? SIZES.pen[s.sizeIdx.pen]).toFixed(1)}</output>
+              </label>
+              <label>
+                <span>{tr('Pressure sensitivity')}</span>
+                <input type="range" min={0} max={0.95} step={0.05} value={s.penThin ?? 0.6} onChange={(e) => set({ penThin: Number(e.target.value) })} />
+              </label>
+              <label>
+                <span>{tr('Stabilisation')}</span>
+                <input type="range" min={0} max={1} step={0.05} value={s.penStab ?? 0.35} onChange={(e) => set({ penStab: Number(e.target.value) })} />
+              </label>
+              <label className="check">
+                <input type="checkbox" checked={s.autoShapes} onChange={(e) => set({ autoShapes: e.target.checked })} /> {tr('Straighten lines and shapes automatically')}
+              </label>
+              <button className="btn" onClick={() => set({ penWidth: null, penThin: null, penStab: null })}>
+                {tr('Reset')}
+              </button>
+            </div>
+            </Modal>
+          )}
         </div>
       )}
       {tool === 'shape' && (
@@ -175,6 +247,13 @@ export function Toolbar(props: {
           <button className={`chip ${s.eraseHighlighterOnly ? 'on' : ''}`} onClick={() => set({ eraseHighlighterOnly: !s.eraseHighlighterOnly })}>
             {tr('Highlighter only')}
           </button>
+          <button
+            className={`chip ${s.eraserReturn ? 'on' : ''}`}
+            title={tr('After erasing, go back to the tool you used before')}
+            onClick={() => set({ eraserReturn: !s.eraserReturn })}
+          >
+            {tr('Back to last tool')}
+          </button>
         </div>
       )}
       {tool === 'text' && (
@@ -196,6 +275,20 @@ export function Toolbar(props: {
             ))}
             <option value="+add">{tr('Add a font…')}</option>
           </select>
+          <div className="seg small" aria-label={tr('Alignment')}>
+            {(['left', 'center', 'right'] as const).map((a) => (
+              <button key={a} className={s.textAlign === a ? 'on' : ''} title={tr(a === 'left' ? 'Align left' : a === 'center' ? 'Centre' : 'Align right')} onClick={() => set({ textAlign: a })}>
+                {a === 'left' ? '⇤' : a === 'center' ? '↔' : '⇥'}
+              </button>
+            ))}
+          </div>
+          <div className="seg small" aria-label={tr('List')}>
+            {(['none', 'bullet', 'number'] as const).map((l) => (
+              <button key={l} className={s.textList === l ? 'on' : ''} title={tr(l === 'none' ? 'No list' : l === 'bullet' ? 'Bullets' : 'Numbers')} onClick={() => set({ textList: l })}>
+                {l === 'none' ? '¶' : l === 'bullet' ? '•' : '1.'}
+              </button>
+            ))}
+          </div>
           <input
             ref={setFontInput}
             type="file"
@@ -232,9 +325,37 @@ export function Toolbar(props: {
           {colors.map((c) => (
             <button key={c} aria-label={`Color ${c}`} className={`color ${c === s[colorKey] ? 'on' : ''}`} style={{ background: c }} onClick={() => set({ [colorKey]: c })} />
           ))}
+          {s.myColors.map((c) => (
+            <button
+              key={`my-${c}`}
+              aria-label={`Saved color ${c}`}
+              title={tr('Saved colour (right-click to remove)')}
+              className={`color mine ${c === s[colorKey] ? 'on' : ''}`}
+              style={{ background: c }}
+              onClick={() => set({ [colorKey]: c })}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                set({ myColors: s.myColors.filter((x) => x !== c) })
+              }}
+            />
+          ))}
           <label className="color custom" title={tr('Custom color')}>
-            <input type="color" aria-label={tr('Custom colour')} value={s[colorKey]} onChange={(e) => set({ [colorKey]: e.target.value })} />
+            <input
+              type="color"
+              aria-label={tr('Custom colour')}
+              value={s[colorKey].slice(0, 7)}
+              onChange={(e) => set({ [colorKey]: e.target.value })}
+              onBlur={(e) => {
+                const c = e.target.value
+                if (![...colors, ...s.myColors].includes(c)) set({ myColors: [...s.myColors, c].slice(-8) })
+              }}
+            />
           </label>
+          {props.onEyedropper && (
+            <button className="color eyedrop" title={tr('Pick a colour from the page')} aria-label={tr('Eyedropper')} onClick={props.onEyedropper}>
+              ⌖
+            </button>
+          )}
         </div>
       )}
       {tool === 'pen' && (

@@ -41,6 +41,16 @@ export function rotatedBox(b: Box, deg = 0): Box {
   return { x: b.x + b.w / 2 - w / 2, y: b.y + b.h / 2 - h / 2, w, h }
 }
 
+/** The text as shown: list markers added to each line of a bulleted or numbered box. */
+export function displayText(t: Pick<TextBox, 'text' | 'list'>) {
+  if (!t.list) return t.text
+  let n = 0
+  return t.text
+    .split('\n')
+    .map((l) => (l.trim() ? (t.list === 'bullet' ? `•  ${l}` : `${++n}.  ${l}`) : l))
+    .join('\n')
+}
+
 /** Rough size of a text box before rotation. */
 export function textRect(t: TextBox): Box {
   const lines = Math.max(1, t.text.split('\n').length)

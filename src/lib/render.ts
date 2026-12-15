@@ -1,4 +1,4 @@
-import { textRect } from './geometry'
+import { displayText, textRect } from './geometry'
 import { getFile } from './files'
 import { drawImageItem, drawStroke, loadImage } from './ink'
 import { drawPaper } from './paper'
@@ -84,7 +84,9 @@ export function drawTexts(ctx: CanvasRenderingContext2D, texts: TextBox[]) {
     ctx.font = `${t.size}px ${fontCss(t.font)}`
     ctx.textBaseline = 'top'
     const lh = t.size * 1.35
-    wrapText(ctx, t.text, t.w - 8).forEach((line, i) => ctx.fillText(line, t.x + 5, t.y + 3 + (lh - t.size) / 2 + i * lh))
+    ctx.textAlign = t.align ?? 'left'
+    const ax = t.align === 'center' ? t.x + t.w / 2 : t.align === 'right' ? t.x + t.w - 5 : t.x + 5
+    wrapText(ctx, displayText(t), t.w - 8).forEach((line, i) => ctx.fillText(line, ax, t.y + 3 + (lh - t.size) / 2 + i * lh))
     ctx.restore()
   }
 }

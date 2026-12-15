@@ -3,7 +3,16 @@ import type { ImageItem, Point, Stroke } from './types'
 
 export const HIGHLIGHT_ALPHA = 0.35
 
-function strokeOptions(s: Pick<Stroke, 'tool' | 'size' | 'pressure' | 'pen'>, last: boolean) {
+function strokeOptions(s: Pick<Stroke, 'tool' | 'size' | 'pressure' | 'pen' | 'thin' | 'stab'>, last: boolean) {
+  const base = nibOptions(s, last)
+  return {
+    ...base,
+    ...(s.thin !== undefined && s.tool === 'pen' ? { thinning: s.thin } : {}),
+    ...(s.stab !== undefined ? { streamline: 0.2 + s.stab * 0.7, smoothing: 0.3 + s.stab * 0.6 } : {}),
+  }
+}
+
+function nibOptions(s: Pick<Stroke, 'tool' | 'size' | 'pressure' | 'pen'>, last: boolean) {
   if (s.tool === 'highlighter' || s.pen === 'ball') {
     return { size: s.size, thinning: 0, smoothing: 0.5, streamline: 0.4, simulatePressure: false, last }
   }
@@ -38,7 +47,7 @@ function outlineToPath(outline: number[][]) {
 
 /** The stroke's outline as an SVG path string (for PDF export). */
 export function strokeSvgPath(s: Stroke): string {
-  if (s.shape) return s.points.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(2)}`).join(' ')
+  if (s.shape || s.dash) return s.points.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(2)}`).join(' ')
   const o = getStroke(s.points, strokeOptions(s, true))
   if (o.length < 2) return ''
   const f = (n: number) => n.toFixed(2)
@@ -49,6 +58,13 @@ export function strokeSvgPath(s: Stroke): string {
     d += ` Q${f(x0)} ${f(y0)} ${f((x0 + x1) / 2)} ${f((y0 + y1) / 2)}`
   }
   return d + ' Z'
+}
+
+/** Dash lengths for a dashed or dotted stroke, scaled to its width. */
+export function dashPattern(s: Pick<Stroke, 'dash' | 'size'>): number[] | null {
+  if (s.dash === 'dash') return [s.size * 3, s.size * 2.2]
+  if (s.dash === 'dot') return [0.01, s.size * 2]
+  return null
 }
 
 const pathCache = new WeakMap<Stroke, Path2D>()
@@ -70,7 +86,7 @@ export function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke, live = fals
     ctx.globalAlpha = darkPaper ? 0.45 : HIGHLIGHT_ALPHA
     ctx.globalCompositeOperation = darkPaper ? 'screen' : 'multiply'
   }
-  if (s.shape) {
+  if (s.shape || s.dash) {
     const path = new Path2D()
     s.points.forEach(([x, y], i) => (i ? path.lineTo(x, y) : path.moveTo(x, y)))
     if (s.fill) {
@@ -81,6 +97,8 @@ export function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke, live = fals
     ctx.lineWidth = s.size
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
+    const pattern = dashPattern(s)
+    if (pattern) ctx.setLineDash(pattern)
     ctx.stroke(path)
   } else if (s.pen === 'pencil') {
     // Graphite: a grainy fill that lets the paper show through.

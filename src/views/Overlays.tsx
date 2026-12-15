@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { textRect, type Box } from '../lib/geometry'
+import { displayText, textRect, type Box } from '../lib/geometry'
 import { t as tr } from '../lib/i18n'
 import type { TextBox } from '../lib/types'
 import { FONT_CSS, fontCss } from '../lib/render'
@@ -53,6 +53,7 @@ export function TextLayer(props: {
           fontSize: t.size * props.zoom,
           color: t.color,
           fontFamily: fontCss(t.font),
+          textAlign: t.align ?? 'left',
           pointerEvents: props.interactive ? 'auto' : 'none',
           visibility: props.hiddenIds?.has(t.id) ? 'hidden' : undefined,
           ...(t.rot
@@ -85,7 +86,7 @@ export function TextLayer(props: {
               props.onStartEdit(t.id)
             }}
           >
-            {t.text ? linkify(t.text) : '​'}
+            {t.text ? linkify(displayText(t)) : '​'}
           </div>
         )
       })}
@@ -142,6 +143,10 @@ export function SelectionFrame(props: {
   onAi?: () => void
   /** Shown when the selection is a single picture. */
   onCrop?: () => void
+  /** Shown when the selection has handwriting: level it out. */
+  onStraighten?: () => void
+  /** Save the selected area as a picture. */
+  onSnapshot?: () => void
 }) {
   const { box, zoom } = props
   const pad = 6
@@ -173,6 +178,8 @@ export function SelectionFrame(props: {
         {props.onAi && <button className="ai-btn" onClick={props.onAi} title="Ask AI, convert math, rewrite">✦ AI</button>}
         {props.onToText && <button onClick={props.onToText}>To text</button>}
         {props.onCrop && <button onClick={props.onCrop}>{tr('Crop')}</button>}
+        {props.onStraighten && <button onClick={props.onStraighten} title={tr('Level out slanted handwriting')}>{tr('Straighten')}</button>}
+        {props.onSnapshot && <button onClick={props.onSnapshot} title={tr('Save this area as a picture')}>{tr('Screenshot')}</button>}
         {props.onElement && <button onClick={props.onElement} title="Save as a reusable element">Element</button>}
         {props.onCard && <button onClick={props.onCard} title="Make a flashcard from this">Flashcard</button>}
         {props.onLock && <button onClick={props.onLock} title="Lock so it can't be moved or erased">Lock</button>}
