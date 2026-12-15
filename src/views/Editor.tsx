@@ -5,7 +5,7 @@ import { go } from '../lib/router'
 import { newId } from '../lib/id'
 import { drawStroke, hitsStroke } from '../lib/ink'
 import {
-  cutStroke, inBox, isScribble, pointInPolygon, recognizeShape, shapePoints, strokeBox, textBox, transformImage,
+  cutStroke, imageBox, inBox, isScribble, pointInPolygon, recognizeShape, shapePoints, strokeBox, textBox, transformImage,
   transformStroke, transformText, unionBox, type Box, type Transform,
 } from '../lib/geometry'
 import { PAPER_COLORS, TEMPLATES } from '../lib/paper'
@@ -32,6 +32,7 @@ import {
   type RulerState, type ZoomBox,
 } from './Extras'
 import { PasswordDialog } from '../components/PasswordDialog'
+import { CropDialog, applyCrop } from '../components/CropDialog'
 import { checkLock, isUnlocked, markUnlocked } from '../lib/lock'
 import { searchPage, type Hit } from '../lib/search'
 import { getOcrLang, needsOcr, ocrKey, OCR_LANGUAGES, recognizePage, recognizeStrokes, setOcrLang } from '../lib/ocr'
@@ -80,6 +81,7 @@ type Gesture =
   | { kind: 'lasso'; pointerId: number; pageId: string; path: [number, number][] }
   | { kind: 'move'; pointerId: number; pageId: string; base: Page; start: [number, number]; startScreen: [number, number]; t: Transform }
   | { kind: 'scale'; pointerId: number; pageId: string; base: Page; box: Box; corner: string; t: Transform }
+  | { kind: 'rotate'; pointerId: number; pageId: string; base: Page; cx: number; cy: number; a0: number; t: Transform }
   | { kind: 'pan'; pointerId: number; x: number; y: number }
   | { kind: 'pinch'; startDist: number; startZoom: number; mid?: { x: number; y: number }; startedAt: number; moved: boolean; fingers: number }
   | null
@@ -102,7 +104,7 @@ function selectionBox(page: Page, sel: Selection): Box | null {
   return unionBox([
     ...page.strokes.filter((s) => sel.strokes.has(s.id)).map(strokeBox),
     ...(page.texts ?? []).filter((t) => sel.texts.has(t.id)).map(textBox),
-    ...(page.images ?? []).filter((i) => sel.images.has(i.id)),
+    ...(page.images ?? []).filter((i) => sel.images.has(i.id)).map(imageBox),
   ])
 }
 
@@ -110,7 +112,7 @@ function selectionBox(page: Page, sel: Selection): Box | null {
 const GROW_MARGIN = 400
 const GROW_STEP = 1600
 function growBoard(page: Page): Page {
-  const box = unionBox([...page.strokes.map(strokeBox), ...(page.texts ?? []).map(textBox), ...(page.images ?? []), ...(page.stickies ?? [])])
+  const box = unionBox([...page.strokes.map(strokeBox), ...(page.texts ?? []).map(textBox), ...(page.images ?? []).map(imageBox), ...(page.stickies ?? [])])
   if (!box) return page
   const w = pageW(page)
   const h = pageH(page)
@@ -224,6 +226,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const pdfInput = useRef<HTMLInputElement>(null)
   const [selection, setSelection] = useState<Selection | null>(null)
   const [editingText, setEditingText] = useState<{ pageId: string; id: string; before: Page } | null>(null)
+  const [cropping, setCropping] = useState<{ pageId: string; id: string } | null>(null)
   const [findOpen, setFindOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const [commentsOpen, setCommentsOpen] = useState(false)
@@ -1161,7 +1164,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         const g = gesture.current
         if (g?.kind === 'draw' || g?.kind === 'shape' || g?.kind === 'lasso') clearLive(g.pageId)
         if (g?.kind === 'draw') window.clearTimeout(g.holdTimer)
-        if ((g?.kind === 'move' || g?.kind === 'scale') && g.base) putPage(g.base, false)
+        if ((g?.kind === 'move' || g?.kind === 'scale' || g?.kind === 'rotate') && g.base) putPage(g.base, false)
         if (g?.kind === 'pinch') {
           g.fingers = Math.max(g.fingers, touches.current.size)
           return
@@ -1232,6 +1235,12 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       if (sel && page && sel.pageId === pid) {
         const box = selectionBox(page, sel)
         const handle = target.closest('[data-handle]')?.getAttribute('data-handle')
+        if (box && handle === 'rot') {
+          const cx = box.x + box.w / 2
+          const cy = box.y + box.h / 2
+          gesture.current = { kind: 'rotate', pointerId: e.pointerId, pageId: pid, base: page, cx, cy, a0: Math.atan2(y - cy, x - cx), t: { dx: 0, dy: 0, scale: 1, ox: cx, oy: cy, rot: 0 } }
+          return
+        }
         if (box && handle) {
           gesture.current = { kind: 'scale', pointerId: e.pointerId, pageId: pid, base: page, box, corner: handle, t: { dx: 0, dy: 0, scale: 1, ox: 0, oy: 0 } }
           return
@@ -1419,6 +1428,18 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       putPage(routeConnectors(applyTransform(g.base, sel, g.t)), false)
       return
     }
+    if (g.kind === 'rotate') {
+      let deg = ((Math.atan2(y - g.cy, x - g.cx) - g.a0) * 180) / Math.PI
+      // Shift: 15° steps. Otherwise snap gently to right angles.
+      if (e.shiftKey) deg = Math.round(deg / 15) * 15
+      else {
+        const near = Math.round(deg / 90) * 90
+        if (Math.abs(deg - near) < 4) deg = near
+      }
+      g.t = { dx: 0, dy: 0, scale: 1, ox: g.cx, oy: g.cy, rot: deg }
+      putPage(routeConnectors(applyTransform(g.base, selRef.current!, g.t)), false)
+      return
+    }
     if (g.kind === 'scale') {
       const b = g.box
       // Scale about the opposite corner.
@@ -1570,6 +1591,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         setSelection({ ...sel })
         return
       }
+      case 'rotate':
       case 'scale': {
         const page = getPage(g.pageId)!
         if (cancelled) {
@@ -1947,7 +1969,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   hiddenRef.current = hidden
   const selPage = selection ? pages.find((p) => p.id === selection.pageId) : undefined
   const selBox = selection && selPage ? selectionBox(selPage, selection) : null
-  const dragging = gesture.current?.kind === 'move' || gesture.current?.kind === 'scale'
+  const dragging = gesture.current?.kind === 'move' || gesture.current?.kind === 'scale' || gesture.current?.kind === 'rotate'
   const maxW = pages.reduce((m, p) => Math.max(m, pageW(p)), PAGE_W)
   const linksLive = tool === 'hand' || tool === 'lasso'
 
@@ -2315,6 +2337,11 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                         onElement={() => selectionAction('element')}
                         onCard={() => void cardFromSelection()}
                         onAi={() => openAi('selection')}
+                        onCrop={
+                          selection.images.size === 1 && !selection.strokes.size && !selection.texts.size
+                            ? () => setCropping({ pageId: selection.pageId, id: [...selection.images][0] })
+                            : undefined
+                        }
                         onToText={selPage?.strokes.some((s) => selection.strokes.has(s.id) && s.tool === 'pen' && !s.shape) ? () => void convertToText() : undefined}
                       />
                     )}
@@ -2364,6 +2391,23 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
               onClose={() => setGalleryOpen(false)}
             />
           )}
+          {cropping &&
+            (() => {
+              const page = getPage(cropping.pageId)
+              const im = page?.images?.find((i) => i.id === cropping.id)
+              if (!page || !im) return null
+              return (
+                <CropDialog
+                  image={im}
+                  onClose={() => setCropping(null)}
+                  onApply={(crop) => {
+                    commit({ ...page, images: page.images!.map((i) => (i.id === im.id ? applyCrop(i, crop) : i)) })
+                    setCropping(null)
+                    setSelection(selRef.current ? { ...selRef.current } : null)
+                  }}
+                />
+              )
+            })()}
           {layersOpen && nb && (
             <LayersPanel
               nb={nb}

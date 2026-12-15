@@ -1,4 +1,4 @@
-import { shapePoints, strokeBox, textBox, type Box } from './geometry'
+import { imageBox, shapePoints, strokeBox, textBox, type Box } from './geometry'
 import type { Page, Stroke } from './types'
 
 /**
@@ -11,7 +11,7 @@ export function objectBoxes(page: Page) {
   const m = new Map<string, Box>()
   for (const s of page.strokes) if (s.shape && !s.link) m.set(s.id, strokeBox(s))
   for (const t of page.texts ?? []) m.set(t.id, textBox(t))
-  for (const i of page.images ?? []) m.set(i.id, i)
+  for (const i of page.images ?? []) m.set(i.id, imageBox(i))
   for (const n of page.stickies ?? []) m.set(n.id, n)
   return m
 }

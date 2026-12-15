@@ -1,3 +1,4 @@
+import { textRect } from './geometry'
 import { getFile } from './files'
 import { drawImageItem, drawStroke, loadImage } from './ink'
 import { drawPaper } from './paper'
@@ -73,6 +74,12 @@ export function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: 
 export function drawTexts(ctx: CanvasRenderingContext2D, texts: TextBox[]) {
   for (const t of texts) {
     ctx.save()
+    if (t.rot) {
+      const r = textRect(t)
+      ctx.translate(r.x + r.w / 2, r.y + r.h / 2)
+      ctx.rotate((t.rot * Math.PI) / 180)
+      ctx.translate(-(r.x + r.w / 2), -(r.y + r.h / 2))
+    }
     ctx.fillStyle = t.color
     ctx.font = `${t.size}px ${fontCss(t.font)}`
     ctx.textBaseline = 'top'

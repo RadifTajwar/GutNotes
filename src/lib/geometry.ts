@@ -30,10 +30,31 @@ export function strokeBox(s: Stroke): Box {
   return { x: x0 - pad, y: y0 - pad, w: x1 - x0 + pad * 2, h: y1 - y0 + pad * 2 }
 }
 
-/** Rough height of a text box, for hit testing and selection frames. */
-export function textBox(t: TextBox): Box {
+/** Box of a rectangle turned `deg` degrees about its centre. */
+export function rotatedBox(b: Box, deg = 0): Box {
+  if (!deg) return b
+  const a = (deg * Math.PI) / 180
+  const c = Math.abs(Math.cos(a))
+  const s = Math.abs(Math.sin(a))
+  const w = b.w * c + b.h * s
+  const h = b.w * s + b.h * c
+  return { x: b.x + b.w / 2 - w / 2, y: b.y + b.h / 2 - h / 2, w, h }
+}
+
+/** Rough size of a text box before rotation. */
+export function textRect(t: TextBox): Box {
   const lines = Math.max(1, t.text.split('\n').length)
   return { x: t.x, y: t.y, w: t.w, h: lines * t.size * 1.35 + 8 }
+}
+
+/** Rough area of a text box (including rotation), for hit testing and selection frames. */
+export function textBox(t: TextBox): Box {
+  return rotatedBox(textRect(t), t.rot)
+}
+
+/** Area an image covers, including rotation. */
+export function imageBox(i: ImageItem): Box {
+  return rotatedBox({ x: i.x, y: i.y, w: i.w, h: i.h }, i.rot)
 }
 
 export function unionBox(boxes: Box[]): Box | null {
@@ -52,29 +73,59 @@ export function inBox(x: number, y: number, b: Box, pad = 0) {
   return x >= b.x - pad && x <= b.x + b.w + pad && y >= b.y - pad && y <= b.y + b.h + pad
 }
 
-// ---------- transforms (translate + uniform scale about an origin) ----------
+// ---------- transforms (uniform scale and rotation about an origin, then translate) ----------
 export interface Transform {
   dx: number
   dy: number
   scale: number
   ox: number
   oy: number
+  /** Turn, in degrees clockwise, about (ox, oy). */
+  rot?: number
 }
-const tx = (t: Transform, x: number) => t.ox + (x - t.ox) * t.scale + t.dx
-const ty = (t: Transform, y: number) => t.oy + (y - t.oy) * t.scale + t.dy
+function apply(t: Transform, x: number, y: number): [number, number] {
+  let px = (x - t.ox) * t.scale
+  let py = (y - t.oy) * t.scale
+  if (t.rot) {
+    const a = (t.rot * Math.PI) / 180
+    const c = Math.cos(a)
+    const s = Math.sin(a)
+    ;[px, py] = [px * c - py * s, px * s + py * c]
+  }
+  return [t.ox + px + t.dx, t.oy + py + t.dy]
+}
+const normDeg = (d: number) => {
+  const r = ((d % 360) + 360) % 360
+  return Math.abs(r) < 0.01 || Math.abs(r - 360) < 0.01 ? undefined : r
+}
 
 export function transformStroke(s: Stroke, t: Transform): Stroke {
   return {
     ...s,
     size: s.size * (s.shape ? Math.sqrt(t.scale) : t.scale),
-    points: s.points.map(([x, y, p]) => [tx(t, x), ty(t, y), p] as Point),
+    points: s.points.map(([x, y, p]) => [...apply(t, x, y), p] as Point),
   }
 }
+/** Moves a box's centre with the transform and turns the box by the transform's rotation. */
+function moveRect<T extends { x: number; y: number; rot?: number }>(item: T, w: number, h: number, t: Transform): Omit<T, 'rot'> & { rot?: number } {
+  if (!t.rot) {
+    // Plain move or resize: keep the top-left exact so repeated edits don't drift.
+    const [x, y] = apply(t, item.x, item.y)
+    return { ...item, x, y }
+  }
+  const [cx, cy] = apply(t, item.x + w / 2, item.y + h / 2)
+  const nw = w * t.scale
+  const nh = h * t.scale
+  const rot = normDeg((item.rot ?? 0) + (t.rot ?? 0))
+  const { rot: _old, ...rest } = item
+  return { ...rest, x: cx - nw / 2, y: cy - nh / 2, ...(rot ? { rot } : {}) }
+}
 export function transformText(b: TextBox, t: Transform): TextBox {
-  return { ...b, x: tx(t, b.x), y: ty(t, b.y), w: b.w * t.scale, size: b.size * t.scale }
+  const r = textRect(b)
+  return { ...moveRect(b, r.w, r.h, t), w: b.w * t.scale, size: b.size * t.scale } as TextBox
 }
 export function transformImage(i: ImageItem, t: Transform): ImageItem {
-  return { ...i, x: tx(t, i.x), y: ty(t, i.y), w: i.w * t.scale, h: i.h * t.scale }
+  return { ...moveRect(i, i.w, i.h, t), w: i.w * t.scale, h: i.h * t.scale } as ImageItem
 }
 
 // ---------- partial eraser ----------
