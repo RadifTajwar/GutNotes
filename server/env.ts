@@ -34,6 +34,14 @@ const schema = z.object({
   REALTIME_URL: z.string().optional(),
   /** Shared with the relay to sign join tickets. At least 32 characters. */
   REALTIME_SECRET: z.string().min(32).optional(),
+  /** AI features run on Google Gemini's free tier: set GEMINI_API_KEY (from Google AI Studio). Unset = AI off. */
+  GEMINI_API_KEY: z.string().optional(),
+  /** mock = canned replies for tests and local dev, no key needed. */
+  AI_PROVIDER: z.enum(['gemini', 'mock']).optional(),
+  /** Defaults to Google's always-current Flash alias. */
+  GEMINI_MODEL: z.string().default('gemini-flash-latest'),
+  /** AI requests per user per day. */
+  AI_DAILY_LIMIT: z.coerce.number().int().positive().default(100),
 })
 
 // Vercel's Upstash integration names these KV_REST_API_URL / KV_REST_API_TOKEN.

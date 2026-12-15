@@ -7,6 +7,8 @@ if (existsSync('.env.local')) process.loadEnvFile('.env.local')
 const relayPort = Number(process.env.RELAY_PORT ?? 8788)
 process.env.REALTIME_SECRET ??= 'dev-only-realtime-secret-dev-only-realtime-secret'
 process.env.REALTIME_URL ??= `ws://localhost:${relayPort}`
+// Without a Gemini key, local dev uses canned AI replies so every AI button works.
+if (!process.env.GEMINI_API_KEY) process.env.AI_PROVIDER ??= 'mock'
 const { app } = await import('./app.js')
 const { startDevRelay } = await import('./devRelay.js')
 startDevRelay(relayPort, process.env.REALTIME_SECRET)
