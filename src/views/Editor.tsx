@@ -10,7 +10,7 @@ import {
 } from '../lib/geometry'
 import { PAPER_COLORS, TEMPLATES } from '../lib/paper'
 import {
-  PAGE_SIZES, PAGE_W, pageH, pageW, type ImageItem, type LinkItem, type OutlineEntry, type Notebook, type Page, type PaperColor, type PaperTemplate, type Point,
+  PAGE_SIZES, PAGE_W, pageH, pageW, type ImageItem, type LinkItem, type OutlineEntry, type Notebook, type Page, type PaperColor, type PaperTemplate, type Point, type TextLine,
   type Stroke, type TextBox, type Tool, type StickyNote, type TapeItem, type Flashcard, type Recording,
 } from '../lib/types'
 import { PageView, type PageHandle } from './PageView'
@@ -82,6 +82,7 @@ type Gesture =
   | { kind: 'lasso'; pointerId: number; pageId: string; path: [number, number][] }
   | { kind: 'move'; pointerId: number; pageId: string; base: Page; start: [number, number]; startScreen: [number, number]; t: Transform }
   | { kind: 'scale'; pointerId: number; pageId: string; base: Page; box: Box; corner: string; t: Transform }
+  | { kind: 'space'; pointerId: number; pageId: string; base: Page; y0: number; dy: number }
   | { kind: 'rotate'; pointerId: number; pageId: string; base: Page; cx: number; cy: number; a0: number; t: Transform }
   | { kind: 'pan'; pointerId: number; x: number; y: number }
   | { kind: 'pinch'; startDist: number; startZoom: number; mid?: { x: number; y: number }; startedAt: number; moved: boolean; fingers: number }
@@ -120,6 +121,42 @@ function growBoard(page: Page): Page {
   const nw = box.x + box.w > w - GROW_MARGIN ? w + GROW_STEP : w
   const nh = box.y + box.h > h - GROW_MARGIN ? h + GROW_STEP : h
   return nw === w && nh === h ? page : { ...page, w: nw, h: nh }
+}
+
+/** Moves everything that starts below y0 down by dy (up when dy is negative): "insert space". */
+function shiftBelow(page: Page, y0: number, dy: number): Page {
+  const below = (top: number) => top >= y0
+  return {
+    ...page,
+    strokes: page.strokes.map((s) => (below(strokeBox(s).y) ? { ...s, points: s.points.map(([x, y, p]) => [x, y + dy, p] as Point) } : s)),
+    texts: page.texts?.map((t) => (below(t.y) ? { ...t, y: t.y + dy } : t)),
+    images: page.images?.map((i) => (below(i.y) ? { ...i, y: i.y + dy } : i)),
+    stickies: page.stickies?.map((n) => (below(n.y) ? { ...n, y: n.y + dy } : n)),
+    tapes: page.tapes?.map((n) => (below(n.y) ? { ...n, y: n.y + dy } : n)),
+  }
+}
+
+/** The colour of the page at a point, as #rrggbb (null over blank paper). */
+async function sampleColor(page: Page, x: number, y: number) {
+  const c = await renderPage(page, 1, { background: true })
+  const d = c.getContext('2d')!.getImageData(Math.round(x), Math.round(y), 1, 1).data
+  if (d[3] === 0) return null
+  return '#' + [d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, '0')).join('')
+}
+
+/** Angle (degrees) of the best-fit line through handwriting, used to straighten it. */
+function inkSlope(strokes: Stroke[]) {
+  const pts = strokes.flatMap((s) => s.points)
+  if (pts.length < 4) return 0
+  const mx = pts.reduce((a, p) => a + p[0], 0) / pts.length
+  const my = pts.reduce((a, p) => a + p[1], 0) / pts.length
+  let sxx = 0
+  let sxy = 0
+  for (const [x, y] of pts) {
+    sxx += (x - mx) ** 2
+    sxy += (x - mx) * (y - my)
+  }
+  return sxx ? (Math.atan(sxy / sxx) * 180) / Math.PI : 0
 }
 
 function applyTransform(page: Page, sel: Selection, t: Transform): Page {
@@ -213,7 +250,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const [tool, setToolState] = useState<Tool>('pen')
   useEffect(() => {
     // Load PDF text in the background so highlights can follow it as soon as they're drawn.
-    if (tool === 'highlighter') pages.forEach(warmPdfText)
+    if (tool === 'highlighter' || tool === 'lasso') pages.forEach(warmPdfText)
   }, [tool, pages])
   const [settings, setSettings] = useState<ToolSettings>(() => ({ ...DEFAULT_SETTINGS, ...loadPref('tools', {}) }))
   const [zoom, setZoom] = useState(() => loadPref('zoom', 0))
@@ -226,12 +263,47 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const [sidebar, setSidebar] = useState(() => loadPref('sidebar', false))
   const [horizontal, setHorizontal] = useState(() => loadPref('horizontal', false))
   const [busy, setBusy] = useState<string | null>(null)
+  const toastTimer = useRef(0)
+  const showToast = (msg: string) => {
+    setBusy(msg)
+    window.clearTimeout(toastTimer.current)
+    toastTimer.current = window.setTimeout(() => setBusy(null), 2200)
+  }
   const [pickNotebook, setPickNotebook] = useState<{ title: string; onPick: (n: Notebook) => void } | null>(null)
   const [prompt, setPrompt] = useState<{ title: string; label: string; initial: string; onSubmit: (v: string) => void } | null>(null)
   const pdfInput = useRef<HTMLInputElement>(null)
   const [selection, setSelection] = useState<Selection | null>(null)
   const [editingText, setEditingText] = useState<{ pageId: string; id: string; before: Page } | null>(null)
   const [cropping, setCropping] = useState<{ pageId: string; id: string } | null>(null)
+  const [pdfTextSel, setPdfTextSel] = useState<{ pageId: string; lines: TextLine[]; x: number; y: number } | null>(null)
+  /** Insert space: the next vertical drag on a page pushes everything below down (or pulls it up). */
+  const [spaceMode, setSpaceMode] = useState(false)
+  /** Eyedropper: the next tap on a page picks that colour for this setting. */
+  const eyedrop = useRef<null | 'penColor' | 'hlColor' | 'textColor'>(null)
+  const [eyedropOn, setEyedropOn] = useState(false)
+  // Alignment and list buttons also change the text box being (or just) edited.
+  const lastTextRef = useRef<{ pageId: string; id: string } | null>(null)
+  const toolRef = useRef(tool)
+  toolRef.current = tool
+  useEffect(() => {
+    if (editingText) lastTextRef.current = { pageId: editingText.pageId, id: editingText.id }
+  }, [editingText])
+  useEffect(() => {
+    const ed = lastTextRef.current
+    const page = ed && getPage(ed.pageId)
+    if (!ed || !page || toolRef.current !== 'text') return
+    commit(
+      {
+        ...page,
+        texts: page.texts?.map((t) =>
+          t.id === ed.id
+            ? { ...t, align: settings.textAlign === 'left' ? undefined : settings.textAlign, list: settings.textList === 'none' ? undefined : settings.textList }
+            : t,
+        ),
+      },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.textAlign, settings.textList])
   const [findOpen, setFindOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const [commentsOpen, setCommentsOpen] = useState(false)
@@ -322,9 +394,14 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   currentPageRef.current = currentPage
 
   const set = useCallback((patch: Partial<ToolSettings>) => setSettings((s) => ({ ...s, ...patch })), [])
+  const prevTool = useRef<Tool>('pen')
   const setTool = useCallback((t: Tool) => {
-    setToolState(t)
+    setToolState((cur) => {
+      if (cur !== t && cur !== 'eraser') prevTool.current = cur
+      return t
+    })
     if (t !== 'lasso') setSelection(null)
+    setPdfTextSel(null)
   }, [])
 
   // ---------- load ----------
@@ -749,6 +826,36 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   }
 
   // ---------- selection ----------
+  // ---------- circle to select ----------
+  const [circleOffer, setCircleOffer] = useState<{ pageId: string; strokeId: string; path: [number, number][]; x: number; y: number } | null>(null)
+  const circleTimer = useRef(0)
+  /** After a closed loop drawn around something with the pen, offers to turn it into a selection. */
+  const offerCircleSelect = (page: Page, s: Stroke) => {
+    const pts = s.points
+    if (pts.length < 12) return false
+    const b = strokeBox(s)
+    if (b.w < 30 || b.h < 30) return false
+    let len = 0
+    for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+    const gap = Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1])
+    if (gap > Math.max(30, len * 0.12) || len < (b.w + b.h) * 1.4) return false
+    const path = pts.map(([x, y]) => [x, y] as [number, number])
+    if (!selectInLasso(page.id, path)) return false
+    window.clearTimeout(circleTimer.current)
+    setCircleOffer({ pageId: page.id, strokeId: s.id, path, x: b.x + b.w, y: b.y + b.h })
+    circleTimer.current = window.setTimeout(() => setCircleOffer(null), 4000)
+    return true
+  }
+  const acceptCircle = () => {
+    const o = circleOffer
+    setCircleOffer(null)
+    const page = o && getPage(o.pageId)
+    if (!o || !page) return
+    commit({ ...page, strokes: page.strokes.filter((s) => s.id !== o.strokeId) })
+    setToolState('lasso')
+    setSelection(selectInLasso(o.pageId, o.path))
+  }
+
   const selectInLasso = (pid: string, path: [number, number][]) => {
     const page = getPage(pid)
     if (!page || path.length < 3) return null
@@ -1194,6 +1301,21 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       gesture.current = { kind: 'pan', pointerId: e.pointerId, x: e.clientX, y: e.clientY }
       return
     }
+    if (eyedrop.current || spaceMode) {
+      const pid = pageAt(e.clientX, e.clientY)
+      const page = pid && getPage(pid)
+      if (!pid || !page) return
+      const [x, y] = toPage(pid, e.clientX, e.clientY)
+      if (eyedrop.current) {
+        const key = eyedrop.current
+        eyedrop.current = null
+        setEyedropOn(false)
+        void sampleColor(page, x, y).then((c) => c && set({ [key]: c }))
+        return
+      }
+      gesture.current = { kind: 'space', pointerId: e.pointerId, pageId: pid, base: page, y0: y, dy: 0 }
+      return
+    }
     // Barrel button or the eraser end of a stylus erases.
     stylusErase.current = e.pointerType === 'pen' && (e.button === 5 || e.button === 2 || (e.buttons & 32) !== 0)
     if (tool === 'eraser' || stylusErase.current) {
@@ -1269,6 +1391,8 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       const t: TextBox = {
         id: newId(), x, y: y - SIZES.text[settings.sizeIdx.text] * 0.7, w: Math.min(360, pageW(page) - x - 24),
         text: '', color: settings.textColor, size: SIZES.text[settings.sizeIdx.text], font: settings.textFont,
+        ...(settings.textAlign !== 'left' ? { align: settings.textAlign } : {}),
+        ...(settings.textList !== 'none' ? { list: settings.textList } : {}),
       }
       if (t.w < 80) t.w = 160
       setEditingText({ pageId: pid, id: t.id, before: page })
@@ -1292,6 +1416,14 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       t: Date.now(),
     }
     if (tool === 'pen' && settings.penType !== 'fountain') stroke.pen = settings.penType
+    if (tool === 'pen' || tool === 'shape') {
+      if (settings.penWidth) stroke.size = settings.penWidth
+      if (settings.penDash !== 'solid') stroke.dash = settings.penDash
+    }
+    if (tool === 'pen') {
+      if (settings.penThin !== null) stroke.thin = settings.penThin
+      if (settings.penStab !== null) stroke.stab = settings.penStab
+    }
     if (stroke.pen === 'pencil' && (e.tiltX || e.tiltY)) stroke.size *= 1 + Math.min(60, Math.hypot(e.tiltX, e.tiltY)) / 60
     if (rulerHit) stroke.pen = 'ball'
     if (tool === 'shape') {
@@ -1437,6 +1569,25 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       putPage(routeConnectors(applyTransform(g.base, sel, g.t)), false)
       return
     }
+    if (g.kind === 'space') {
+      g.dy = y - g.y0
+      putPage(shiftBelow(g.base, g.y0, g.dy), false)
+      const lc = liveCtx(g.pageId)
+      if (lc) {
+        lc.ctx.fillStyle = 'rgba(31,111,98,0.08)'
+        lc.ctx.fillRect(0, Math.min(g.y0, y), pageW(g.base), Math.abs(g.dy))
+        lc.ctx.strokeStyle = '#1f6f62'
+        lc.ctx.lineWidth = 1.5 / currentZoom.current
+        lc.ctx.setLineDash([6 / currentZoom.current, 5 / currentZoom.current])
+        for (const ly of [g.y0, y]) {
+          lc.ctx.beginPath()
+          lc.ctx.moveTo(0, ly)
+          lc.ctx.lineTo(pageW(g.base), ly)
+          lc.ctx.stroke()
+        }
+      }
+      return
+    }
     if (g.kind === 'rotate') {
       let deg = ((Math.atan2(y - g.cy, x - g.cx) - g.a0) * 180) / Math.PI
       // Shift: 15° steps. Otherwise snap gently to right angles.
@@ -1481,7 +1632,12 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     }
     if (!g.ruler && g.holdAt && Math.hypot(x - g.holdAt[0], y - g.holdAt[1]) > 3) armHold(g, x, y)
     const lc = liveCtx(g.pageId)
-    if (lc) drawStroke(lc.ctx, g.stroke, true, lc.dark)
+    if (lc) {
+      // Predicted ink: draw a short tail where the pen is heading so the line keeps up with the tip.
+      const predicted = g.ruler || g.stroke.dash ? [] : (e.nativeEvent.getPredictedEvents?.() ?? []).slice(0, 3)
+      const tail = predicted.map((ev) => [...toPage(g.pageId, ev.clientX, ev.clientY), g.stroke.pressure ? ev.pressure || 0.5 : 0.5] as Point)
+      drawStroke(lc.ctx, tail.length ? { ...g.stroke, points: [...g.stroke.points, ...tail] } : g.stroke, true, lc.dark)
+    }
   }
 
   const endGesture = (e: React.PointerEvent, cancelled: boolean) => {
@@ -1522,6 +1678,17 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
             return
           }
         }
+        if (settings.autoShapes && g.stroke.tool === 'pen' && !g.snapped && !g.ruler && g.stroke.points.length >= 6) {
+          const pts = recognizeShape(g.stroke.points)
+          if (pts) {
+            commit({ ...page, strokes: [...page.strokes, { ...g.stroke, shape: true, pen: undefined, points: pts }] })
+            return
+          }
+        }
+        if (g.stroke.tool === 'pen' && !g.snapped && !g.ruler && offerCircleSelect(page, g.stroke)) {
+          commit({ ...page, strokes: [...page.strokes, g.stroke] })
+          return
+        }
         const bars = g.stroke.tool === 'highlighter' && settings.hlFollowText !== false && !g.ruler ? snapHighlight(g.stroke, textLinesNow(page)) : null
         commit({ ...page, strokes: [...page.strokes, ...(bars ?? [g.stroke])] })
         return
@@ -1556,14 +1723,33 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         commit({ ...page, strokes: [...page.strokes, st] })
         return
       }
+      case 'space': {
+        clearLive(g.pageId)
+        setSpaceMode(false)
+        if (cancelled || Math.abs(g.dy) < 2) {
+          putPage(g.base, false)
+          return
+        }
+        commit(shiftBelow(g.base, g.y0, g.dy), g.base)
+        return
+      }
       case 'erase': {
         clearAllLive()
         pushAction([...g.before].map(([pid, before]) => ({ pageId: pid, before, after: getPage(pid)! })).filter((c) => c.after))
+        if (settings.eraserReturn && tool === 'eraser') setTool(prevTool.current)
         return
       }
       case 'lasso': {
         clearLive(g.pageId)
-        if (!cancelled) setSelection(selectInLasso(g.pageId, g.path))
+        if (cancelled) return
+        setSelection(selectInLasso(g.pageId, g.path))
+        // PDF text inside the loop can be copied or highlighted.
+        const page = getPage(g.pageId)
+        const lines = page?.pdf ? textLinesNow({ ...page, texts: [] }).filter((l) => pointInPolygon(l.x + l.w / 2, l.y + l.h / 2, g.path)) : []
+        if (lines.length) {
+          const b = unionBox(lines)!
+          setPdfTextSel({ pageId: g.pageId, lines: lines.sort((a, c) => a.y - c.y || a.x - c.x), x: b.x, y: b.y + b.h })
+        } else setPdfTextSel(null)
         return
       }
       case 'move': {
@@ -1858,6 +2044,98 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     }
   }
 
+  // ---------- PDF text ----------
+  const copyPdfText = async () => {
+    const s = pdfTextSel
+    if (!s) return
+    // Lines on the same row are joined with spaces, rows with line breaks.
+    const rows: TextLine[][] = []
+    for (const l of s.lines) {
+      const row = rows.find((r) => Math.abs(r[0].y - l.y) < l.h * 0.4)
+      if (row) row.push(l)
+      else rows.push([l])
+    }
+    const text = rows.map((r) => r.sort((a, b) => a.x - b.x).map((l) => l.t).join(' ')).join('\n')
+    await navigator.clipboard?.writeText(text).catch(() => {})
+    setPdfTextSel(null)
+    showToast(tr('Text copied'))
+  }
+  const highlightPdfText = () => {
+    const s = pdfTextSel
+    const page = s && getPage(s.pageId)
+    if (!s || !page) return
+    const bars = s.lines.map((l): Stroke => ({
+      id: newId(), tool: 'highlighter', color: settings.hlColor, size: l.h * 0.92, pressure: false, t: Date.now(),
+      points: [0, 0.5, 1].map((k) => [l.x + l.h * 0.3 + (l.w - l.h * 0.6) * k, l.y + l.h / 2, 0.5] as Point),
+    }))
+    commit({ ...page, strokes: [...page.strokes, ...bars] })
+    setPdfTextSel(null)
+    setSelection(null)
+  }
+
+  // ---------- straighten, screenshot, eyedropper ----------
+  const straightenSelection = () => {
+    const sel = selRef.current
+    const page = sel && getPage(sel.pageId)
+    const box = page && sel && selectionBox(page, sel)
+    if (!sel || !page || !box) return
+    const ink = page.strokes.filter((s) => sel.strokes.has(s.id) && s.tool === 'pen' && !s.shape)
+    const angle = inkSlope(ink)
+    if (Math.abs(angle) < 0.3 || Math.abs(angle) > 35) {
+      showToast(Math.abs(angle) < 0.3 ? tr('Already straight') : tr('Too slanted to straighten'))
+      return
+    }
+    commit(applyTransform(page, sel, { dx: 0, dy: 0, scale: 1, ox: box.x + box.w / 2, oy: box.y + box.h / 2, rot: -angle }))
+    setSelection({ ...sel })
+  }
+  const snapshotSelection = async () => {
+    const sel = selRef.current
+    const page = sel && getPage(sel.pageId)
+    const box = page && sel && selectionBox(page, sel)
+    if (!page || !box) return
+    const k = 2
+    const full = await renderPage(page, k)
+    const pad = 8
+    const sx = Math.max(0, Math.floor((box.x - pad) * k))
+    const sy = Math.max(0, Math.floor((box.y - pad) * k))
+    const w = Math.min(full.width - sx, Math.ceil((box.w + pad * 2) * k))
+    const h = Math.min(full.height - sy, Math.ceil((box.h + pad * 2) * k))
+    const c = document.createElement('canvas')
+    c.width = w
+    c.height = h
+    c.getContext('2d')!.drawImage(full, sx, sy, w, h, 0, 0, w, h)
+    const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/png'))
+    let copied = false
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+      copied = true
+    } catch {
+      // Clipboard images aren't allowed here; the download below still works.
+    }
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `${nb?.title || 'GutNotes'} selection.png`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+    showToast(copied ? tr('Picture saved and copied') : tr('Picture saved'))
+  }
+  const startEyedropper = async () => {
+    const key = tool === 'highlighter' ? 'hlColor' : tool === 'text' ? 'textColor' : 'penColor'
+    const ED = (window as unknown as { EyeDropper?: new () => { open: () => Promise<{ sRGBHex: string }> } }).EyeDropper
+    if (ED) {
+      try {
+        const r = await new ED().open()
+        set({ [key]: r.sRGBHex })
+      } catch {
+        // Cancelled.
+      }
+      return
+    }
+    eyedrop.current = key
+    setEyedropOn(true)
+    showToast(tr('Tap anything on the page to pick its colour'))
+  }
+
   const clearCurrentPage = () => {
     const page = pages[currentPage]
     if (!page) return
@@ -1891,7 +2169,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     const title = nbRef.current?.title ?? 'Notebook'
     setBusy(where === 'google' ? 'Saving to Google Drive…' : 'Saving to Dropbox…')
     try {
-      const pdf = await exportPdf(title, pagesRef.current)
+      const pdf = await exportPdf(title, pagesRef.current, { outline: nbRef.current?.outline })
       if (where === 'google') await saveToGoogleDrive(pdf, `${safeName(title)}.pdf`)
       else await saveToDropbox(pdf, `${safeName(title)}.pdf`)
       flash(where === 'google' ? 'Saved to Google Drive' : 'Saved to Dropbox')
@@ -1909,7 +2187,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       // Hidden layers are left out, so hiding layers is how you export chosen ones.
       const order = layerOrder(nbRef.current)
       const visible = pagesRef.current.map((p) => layerView(p, hiddenRef.current, order))
-      if (kind === 'pdf') download(await exportPdf(title, visible), `${safeName(title)}.pdf`)
+      if (kind === 'pdf') download(await exportPdf(title, visible, { outline: nbRef.current?.outline }), `${safeName(title)}.pdf`)
       else if (kind === 'print') await printPages(visible)
       else return pageAction(currentPageRef.current, 'exportImage')
     } finally {
@@ -2097,6 +2375,13 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                 { label: 'New flashcard…', onSelect: () => setCardDraft({}) },
                 ...(nb?.cards?.length ? [{ label: `Study flashcards (${nb.cards.length})`, onSelect: () => setStudyOpen(true) }] : []),
                 { label: 'Clear this page', onSelect: clearCurrentPage },
+                {
+                  label: 'Insert space…',
+                  onSelect: () => {
+                    setSpaceMode(true)
+                    showToast(tr('Drag down from where you want space (drag up to remove space)'))
+                  },
+                },
                 ...(cur && (cur.strokes.some((x) => x.locked) || cur.images?.some((x) => x.locked)) ? [{ label: 'Unlock objects on this page', onSelect: unlockAll }] : []),
                 { label: horizontal ? 'Scroll pages vertically' : 'Scroll pages horizontally', onSelect: () => setHorizontal((v) => !v) },
                 {
@@ -2178,6 +2463,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
               s={settings}
               set={set}
               onInsertImage={(f) => void insertImage(f)}
+              onEyedropper={() => void startEyedropper()}
               ruler={!!ruler}
               onRuler={() => {
                 const r = scrollerRef.current?.getBoundingClientRect()
@@ -2204,7 +2490,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
           )}
           {readOnly && <div className="present-hint">Read-only · tap the eye to edit again</div>}
           <div
-            className={`scroller tool-${tool} ${horizontal ? 'horizontal' : ''}`}
+            className={`scroller tool-${tool} ${horizontal ? 'horizontal' : ''} ${eyedropOn ? 'eyedropping' : ''} ${spaceMode ? 'spacing' : ''}`}
             ref={scrollerRef}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
@@ -2335,6 +2621,22 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                         ))}
                       </>
                     )}
+                    {pdfTextSel?.pageId === p.id && (
+                      <div className="pdf-text-bar" style={{ left: pdfTextSel.x * zoom, top: pdfTextSel.y * zoom + (selBox && selection?.pageId === p.id ? 40 : 8) }} onPointerDown={(e) => e.stopPropagation()}>
+                        <button onClick={() => void copyPdfText()}>{tr('Copy text')}</button>
+                        <button onClick={highlightPdfText}>{tr('Highlight')}</button>
+                      </div>
+                    )}
+                    {circleOffer?.pageId === p.id && (
+                      <button
+                        className="circle-offer"
+                        style={{ left: circleOffer.x * zoom, top: circleOffer.y * zoom }}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={acceptCircle}
+                      >
+                        {tr('Select')}
+                      </button>
+                    )}
                     {selBox && selection?.pageId === p.id && (
                       <SelectionFrame
                         box={selBox}
@@ -2347,6 +2649,10 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                         onElement={() => selectionAction('element')}
                         onCard={() => void cardFromSelection()}
                         onAi={() => openAi('selection')}
+                        onStraighten={
+                          selPage?.strokes.some((s) => selection.strokes.has(s.id) && s.tool === 'pen' && !s.shape) ? straightenSelection : undefined
+                        }
+                        onSnapshot={() => void snapshotSelection()}
                         onCrop={
                           selection.images.size === 1 && !selection.strokes.size && !selection.texts.size
                             ? () => setCropping({ pageId: selection.pageId, id: [...selection.images][0] })

@@ -21,6 +21,10 @@ This starts the app and the API together. Open http://localhost:5173. Locally no
 - **Erasing:** whole-stroke or partial eraser, a highlighter-only filter, and scribble over ink with the pen to delete it.
 - **Text and images:** typed text boxes with font, size and colour; insert images from a file, paste them, or drop them on a page.
 - **Pens:** fountain, ballpoint and brush nibs.
+- **Pen settings (⚙ next to the pen):** solid, dashed or dotted lines, any thickness, pressure sensitivity, stabilisation for smoother lines, and an option to straighten lines and shapes automatically. Save up to 8 of your own colours (right-click to remove one) and pick a colour from the page with the eyedropper. Predicted ink makes the pen feel quicker where the browser supports it.
+- **Selection extras:** draw a loop with the pen and tap **Select** to select what it circles; **Straighten** levels slanted handwriting; **Screenshot** saves and copies the selection as a picture; **Insert space** (More menu) drags everything below a line down or up. The eraser can switch back to the last tool after each erase.
+- **PDF text:** lasso printed PDF text to copy it or highlight exactly those lines. Exported PDFs keep their links and outline.
+- **Text boxes:** left, centre or right alignment and bulleted or numbered lists.
 - **Gestures:** two-finger double tap to undo, three-finger double tap to redo.
 - **Pages:** sidebar with thumbnails, drag to reorder, insert, duplicate, move up and down, copy or move pages to another notebook, save a page as an image, and an outline (table of contents). Page sizes (A4, Letter, A5, square, 16:9) in portrait or landscape, your own image or PDF as a page template, and vertical or horizontal page scrolling.
 - **PDF:** import a PDF as a notebook (keeping its links and table of contents) or insert its pages into a notebook, write and highlight on it, and export any notebook as a PDF with vector ink and text. Print from the browser.

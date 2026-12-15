@@ -31,6 +31,12 @@ export interface Stroke {
   link?: { from?: string; to?: string; arrow?: boolean }
   /** Layer id; missing means the base layer. */
   layer?: string
+  /** Line style: dashed or dotted (drawn with an even width). */
+  dash?: 'dash' | 'dot'
+  /** Pressure sensitivity 0..1 (how much the line thins); missing = the nib's default. */
+  thin?: number
+  /** Stabilisation 0..1 (smooths shaky lines); missing = the nib's default. */
+  stab?: number
 }
 
 export interface Layer {
@@ -60,6 +66,10 @@ export interface TextBox {
   layer?: string
   /** Turn in degrees clockwise about the box's centre. */
   rot?: number
+  /** Missing means left. */
+  align?: 'center' | 'right'
+  /** Each line shown as a bullet or numbered list item. */
+  list?: 'bullet' | 'number'
 }
 
 export interface ImageItem {

@@ -645,3 +645,18 @@ textarea.text-input { width: 100%; resize: vertical; font: inherit; }
 .crop-handle.e { left: 100%; top: 50%; cursor: ew-resize; } .crop-handle.w { left: 0; top: 50%; cursor: ew-resize; }
 .crop-handle.nw { left: 0; top: 0; cursor: nwse-resize; } .crop-handle.se { left: 100%; top: 100%; cursor: nwse-resize; }
 .crop-handle.ne { left: 100%; top: 0; cursor: nesw-resize; } .crop-handle.sw { left: 0; top: 100%; cursor: nesw-resize; }
+
+/* pen settings, saved colours, eyedropper, circle select, insert space */
+.pen-opts { display: grid; gap: 12px; }
+.pen-opts .btn { justify-self: start; }
+.pen-opts label { display: grid; grid-template-columns: 1fr 180px 34px; align-items: center; gap: 8px; font-size: 13px; }
+.pen-opts label.check { display: flex; }
+.pen-opts output { font-size: 12px; color: var(--muted); text-align: right; }
+.color.eyedrop { display: grid; place-items: center; font-size: 15px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+.scroller.eyedropping, .scroller.eyedropping * { cursor: crosshair !important; }
+.scroller.spacing, .scroller.spacing * { cursor: row-resize !important; }
+.circle-offer { position: absolute; z-index: 12; transform: translate(4px, 4px); border: 0; border-radius: 999px; padding: 6px 12px; background: var(--accent); color: #fff; font-weight: 700; font-size: 13px; box-shadow: var(--shadow); }
+.pdf-text-bar { position: absolute; z-index: 12; display: flex; gap: 4px; padding: 4px; background: var(--ink); border-radius: 10px; box-shadow: var(--shadow); }
+.pdf-text-bar button { border: 0; background: none; color: #fff; font-weight: 600; font-size: 13px; padding: 6px 8px; border-radius: 8px; }
+.pdf-text-bar button:hover { background: rgba(255,255,255,0.12); }
+.pen-row { display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
