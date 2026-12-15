@@ -38,6 +38,7 @@ import { Sidebar, type PageAction } from './Sidebar'
 import { download, exportPdf, pageToPng, printPages, safeName } from '../lib/export'
 import { copyPagesTo, pdfToPages } from '../lib/importers'
 import { getFile, saveFile } from '../lib/files'
+import { attachAt, pruneLinks, routeConnectors, snapMove } from '../lib/diagram'
 import { AiPanel, SpellMarks, type AiTab, type SelectionSnapshot, type SpellMark } from './AiPanel'
 import { canvasToImage, markdownToPlain, transcribe } from '../lib/ai'
 import { textToPages } from '../lib/office'
@@ -440,7 +441,8 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     (next: Page, before?: Page) => {
       const prev = before ?? getPage(next.id)
       if (!prev) return
-      const grown = nbRef.current?.kind === 'whiteboard' ? growBoard(next) : next
+      const routed = routeConnectors(pruneLinks(next))
+      const grown = nbRef.current?.kind === 'whiteboard' ? growBoard(routed) : routed
       putPage(grown)
       pushAction([{ pageId: next.id, before: prev, after: grown }])
     },
@@ -888,6 +890,28 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       setBusy(null)
       flash(e instanceof Error ? e.message : 'Transcription failed')
     }
+  }
+  /** The single shape selected, if that's all the selection is: it gets dots to grow a diagram. */
+  const soleShape = (() => {
+    if (!selection || selection.texts.size || selection.images.size || selection.strokes.size !== 1) return null
+    const page = pages.find((p) => p.id === selection.pageId)
+    const s = page?.strokes.find((x) => selection.strokes.has(x.id))
+    return s && s.shape && !s.link && page ? { page, s } : null
+  })()
+  const addLinkedShape = (dir: 'n' | 'e' | 's' | 'w') => {
+    if (!soleShape) return
+    const page = getPage(soleShape.page.id)
+    const s = page?.strokes.find((x) => x.id === soleShape.s.id)
+    if (!page || !s) return
+    const b = strokeBox(s)
+    const gap = 110
+    const t = { dx: dir === 'e' ? b.w + gap : dir === 'w' ? -(b.w + gap) : 0, dy: dir === 's' ? b.h + gap : dir === 'n' ? -(b.h + gap) : 0, scale: 1, ox: 0, oy: 0 }
+    const copy: Stroke = { ...transformStroke(s, t), id: newId(), locked: undefined }
+    const arrow: Stroke = { id: newId(), tool: 'pen', color: s.color, size: Math.max(2, Math.min(4, s.size)), pressure: false, shape: true, points: s.points.slice(0, 2), link: { from: s.id, to: copy.id, arrow: true } }
+    commit({ ...page, strokes: [...page.strokes, copy, arrow] })
+    const next = emptySel(page.id)
+    next.strokes.add(copy.id)
+    setSelection(next)
   }
   const saveCards = (cards: Flashcard[]) => nbRef.current && void saveNotebook({ ...nbRef.current, cards })
 
@@ -1337,8 +1361,32 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       return
     }
     if (g.kind === 'move') {
-      g.t = { dx: x - g.start[0], dy: y - g.start[1], scale: 1, ox: 0, oy: 0 }
-      putPage(applyTransform(g.base, selRef.current!, g.t), false)
+      const sel = selRef.current!
+      let dx = x - g.start[0]
+      let dy = y - g.start[1]
+      const box = selectionBox(g.base, sel)
+      const lc = liveCtx(g.pageId)
+      if (box && !e.altKey) {
+        const skip = new Set([...sel.strokes, ...sel.texts, ...sel.images])
+        const snap = snapMove(g.base, box, skip, dx, dy, 6 / currentZoom.current, pageW(g.base), pageH(g.base))
+        dx = snap.dx
+        dy = snap.dy
+        if (lc) {
+          lc.ctx.save()
+          lc.ctx.strokeStyle = '#e0457b'
+          lc.ctx.lineWidth = 1 / currentZoom.current
+          lc.ctx.setLineDash([4 / currentZoom.current, 3 / currentZoom.current])
+          for (const gd of snap.guides) {
+            lc.ctx.beginPath()
+            if (gd.axis === 'v') (lc.ctx.moveTo(gd.at, gd.from - 12), lc.ctx.lineTo(gd.at, gd.to + 12))
+            else (lc.ctx.moveTo(gd.from - 12, gd.at), lc.ctx.lineTo(gd.to + 12, gd.at))
+            lc.ctx.stroke()
+          }
+          lc.ctx.restore()
+        }
+      }
+      g.t = { dx, dy, scale: 1, ox: 0, oy: 0 }
+      putPage(routeConnectors(applyTransform(g.base, sel, g.t)), false)
       return
     }
     if (g.kind === 'scale') {
@@ -1350,7 +1398,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       const cy = g.corner.includes('n') ? b.y : b.y + b.h
       const k = Math.max(0.1, Math.max(Math.abs(x - ox) / Math.max(1, Math.abs(cx - ox)), Math.abs(y - oy) / Math.max(1, Math.abs(cy - oy))))
       g.t = { dx: 0, dy: 0, scale: k, ox, oy }
-      putPage(applyTransform(g.base, selRef.current!, g.t), false)
+      putPage(routeConnectors(applyTransform(g.base, selRef.current!, g.t)), false)
       return
     }
     if (g.kind === 'shape') {
@@ -1435,7 +1483,16 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         if (cancelled || !page || g.stroke.points.length < 2) return
         const b = strokeBox(g.stroke)
         if (b.w < 4 + g.stroke.size && b.h < 4 + g.stroke.size) return
-        commit({ ...page, strokes: [...page.strokes, g.stroke] })
+        let st = g.stroke
+        if (settings.shapeKind === 'line' || settings.shapeKind === 'arrow') {
+          // A line or arrow drawn from or to an object becomes a connector that follows it.
+          const [x0, y0] = st.points[0]
+          const [x1, y1] = st.points[1]
+          const from = attachAt(page, x0, y0)
+          const to = attachAt(page, x1, y1, from)
+          if (from || to) st = { ...st, link: { from, to, arrow: settings.shapeKind === 'arrow' } }
+        }
+        commit({ ...page, strokes: [...page.strokes, st] })
         return
       }
       case 'erase': {
@@ -1449,6 +1506,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         return
       }
       case 'move': {
+        clearLive(g.pageId)
         const sel = selRef.current
         if (!sel) return
         if (cancelled) {
@@ -2188,6 +2246,25 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                         onDismiss={(mid) => setSpellMarks((m) => ({ ...m, [p.id]: m[p.id].filter((x) => x.id !== mid) }))}
                       />
                     ) : null}
+                    {soleShape && selBox && soleShape.page.id === p.id && !dragging && !readOnly && (
+                      <>
+                        {(['e', 's', 'w'] as const).map((d) => (
+                          <button
+                            key={d}
+                            className="link-dot"
+                            aria-label={`Add a connected shape ${d === 'n' ? 'above' : d === 's' ? 'below' : d === 'e' ? 'to the right' : 'to the left'}`}
+                            style={{
+                              left: (d === 'e' ? selBox.x + selBox.w + 22 : d === 'w' ? selBox.x - 22 : selBox.x + selBox.w / 2) * zoom,
+                              top: (d === 's' ? selBox.y + selBox.h + 22 : d === 'n' ? selBox.y - 22 : selBox.y + selBox.h / 2) * zoom,
+                            }}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={() => addLinkedShape(d)}
+                          >
+                            +
+                          </button>
+                        ))}
+                      </>
+                    )}
                     {selBox && selection?.pageId === p.id && (
                       <SelectionFrame
                         box={selBox}

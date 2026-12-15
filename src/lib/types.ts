@@ -27,6 +27,8 @@ export interface Stroke {
   locked?: boolean
   /** When the stroke was written (ms since 1970), to sync it with audio. */
   t?: number
+  /** A connector: a line or arrow whose ends stay attached to these objects. */
+  link?: { from?: string; to?: string; arrow?: boolean }
 }
 
 export type FontId = 'sans' | 'serif' | 'mono' | 'hand' | `custom:${string}`
