@@ -2,6 +2,7 @@ import * as pdfjs from 'pdfjs-dist'
 import * as store from './db'
 import { openPdf, PT_TO_UNITS } from './pdf'
 import { textBox } from './geometry'
+import { isUnlocked } from './lock'
 import type { Notebook, Page, TextLine } from './types'
 
 export type HitSource = 'text' | 'pdf' | 'ink' | 'title'
@@ -99,6 +100,7 @@ export async function searchAll(query: string, signal?: { cancelled: boolean }):
   const notebooks = (await store.listNotebooks()).filter((n) => !n.trashedAt).sort((a, b) => b.updatedAt - a.updatedAt)
   for (const nb of notebooks) {
     if (signal?.cancelled) break
+    if (nb.lock && !isUnlocked(nb.id)) continue // locked notebooks stay out of search
     const pages = await store.getPages(nb)
     const hits: NotebookResult['hits'] = []
     for (let i = 0; i < pages.length; i++) for (const h of await searchPage(pages[i], query)) hits.push({ ...h, pageIndex: i })

@@ -127,15 +127,16 @@ const fromBase64 = (s: string, type: string) => {
   return new Blob([bytes], { type })
 }
 
-export async function exportBackup() {
-  const notebooks = await store.listNotebooks()
+/** Everything, or only the given notebooks. */
+export async function exportBackup(only?: Set<string>) {
+  const notebooks = (await store.listNotebooks()).filter((n) => !only || only.has(n.id))
   const pages: Page[] = []
   for (const nb of notebooks) pages.push(...(await store.getPages(nb)))
   const used = new Set(pages.flatMap((p) => [p.pdf?.fileId, p.bgFileId]).filter(Boolean) as string[])
   const files = await Promise.all(
     (await listFiles()).filter((f) => used.has(f.id)).map(async (f) => ({ id: f.id, name: f.name, type: f.type, data: await toBase64(f.data) })),
   )
-  const backup: Backup = { app: 'gutnotes', version: 1, exportedAt: Date.now(), folders: await store.listFolders(), notebooks, pages, files }
+  const backup: Backup = { app: 'gutnotes', version: 1, exportedAt: Date.now(), folders: only ? [] : await store.listFolders(), notebooks: only ? notebooks.map((n) => ({ ...n, folderId: null })) : notebooks, pages, files }
   return new Blob([JSON.stringify(backup)], { type: 'application/json' })
 }
 

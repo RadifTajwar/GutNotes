@@ -19,6 +19,8 @@ import { Menu, Modal } from '../components/Modal'
 import { PaperPreview } from '../components/PaperPreview'
 import { IconBack, IconMinus, IconMore, IconPages, IconPlus, IconRedo, IconSearch, IconStylus, IconUndo } from '../components/Icons'
 import { FindBar } from './FindBar'
+import { PasswordDialog } from '../components/PasswordDialog'
+import { checkLock, isUnlocked, markUnlocked } from '../lib/lock'
 import { searchPage, type Hit } from '../lib/search'
 import { getOcrLang, needsOcr, ocrKey, OCR_LANGUAGES, recognizePage, recognizeStrokes, setOcrLang } from '../lib/ocr'
 import { Sidebar, type PageAction } from './Sidebar'
@@ -1341,6 +1343,23 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         <button className="btn primary" onClick={() => go.library()}>
           Back to library
         </button>
+      </div>
+    )
+
+  if (nb?.lock && !isUnlocked(nb.id))
+    return (
+      <div className="editor locked">
+        <PasswordDialog
+          title={`“${nb.title}” is locked`}
+          action="Unlock"
+          onClose={() => go.library(nb.folderId)}
+          onSubmit={async (pw) => {
+            if (!nb.lock || !(await checkLock(nb.lock, pw))) return false
+            markUnlocked(nb.id)
+            setNb({ ...nb })
+            return true
+          }}
+        />
       </div>
     )
 

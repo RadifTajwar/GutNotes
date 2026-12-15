@@ -109,6 +109,14 @@ export interface Notebook {
   /** Set when the notebook is in the trash. */
   trashedAt?: number
   outline?: OutlineEntry[]
+  /** Starred in the library. */
+  favorite?: boolean
+  /** Uploaded cover image (data: URL), shown instead of the cover colour. */
+  coverImage?: string
+  /** Password lock (PBKDF2 hash). Hides the notebook's pages until unlocked. */
+  lock?: { salt: string; hash: string }
+  /** A QuickNote not yet filed into a folder. */
+  quick?: boolean
 }
 
 export interface Folder {
@@ -116,6 +124,9 @@ export interface Folder {
   name: string
   parentId: string | null
   createdAt: number
+  /** Folder colour (any CSS colour) and an emoji shown on the tile. */
+  color?: string
+  icon?: string
 }
 
 /** Default page size in page units (A4 at 96 dpi). */
