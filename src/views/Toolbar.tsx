@@ -1,8 +1,9 @@
 import type { EraserMode, PenType, ShapeKind, TextBox, Tool } from '../lib/types'
 import {
   IconArrow, IconEllipse, IconEraser, IconHand, IconHighlighter, IconImage, IconLasso, IconLine, IconPen, IconRect,
-  IconShapes, IconText, IconTriangle,
+  IconShapes, IconText, IconTriangle, IconTape, IconLaser, IconRuler, IconSticky, IconElements, IconZoomWindow,
 } from '../components/Icons'
+import { TAPE_COLORS } from './Extras'
 import { FONTS } from './Overlays'
 
 export const PEN_COLORS = ['#1d1d1f', '#1f4fbf', '#c62f2f', '#1f7a4a', '#7a3fb8', '#ffffff']
@@ -25,6 +26,7 @@ export interface ToolSettings {
   eraserMode: EraserMode
   eraseHighlighterOnly: boolean
   textFont: TextBox['font']
+  tapeColor: string
 }
 
 export const DEFAULT_SETTINGS: ToolSettings = {
@@ -38,6 +40,7 @@ export const DEFAULT_SETTINGS: ToolSettings = {
   eraserMode: 'stroke',
   eraseHighlighterOnly: false,
   textFont: 'sans',
+  tapeColor: '#f2c14e',
 }
 
 const SHAPES: { id: ShapeKind; label: string; icon: (p: object) => React.ReactNode }[] = [
@@ -54,6 +57,13 @@ export function Toolbar(props: {
   s: ToolSettings
   set: (patch: Partial<ToolSettings>) => void
   onInsertImage: (f: File) => void
+  ruler: boolean
+  onRuler: () => void
+  onSticky: () => void
+  elements: boolean
+  onElements: () => void
+  zoomWindow: boolean
+  onZoomWindow: () => void
 }) {
   const { tool, s, set } = props
   const colorKey = tool === 'highlighter' ? 'hlColor' : tool === 'text' ? 'textColor' : 'penColor'
@@ -85,7 +95,15 @@ export function Toolbar(props: {
             }}
           />
         </label>
+        <ToolBtn label="Tape (study aid)" on={tool === 'tape'} onClick={() => props.setTool('tape')}><IconTape /></ToolBtn>
+        <ToolBtn label="Laser pointer (K)" on={tool === 'laser'} onClick={() => props.setTool('laser')}><IconLaser /></ToolBtn>
         <ToolBtn label="Hand (hold Space)" on={tool === 'hand'} onClick={() => props.setTool('hand')}><IconHand /></ToolBtn>
+      </div>
+      <div className="tools extra">
+        <ToolBtn label="Ruler" on={props.ruler} onClick={props.onRuler}><IconRuler /></ToolBtn>
+        <ToolBtn label="Add sticky note" on={false} onClick={props.onSticky}><IconSticky /></ToolBtn>
+        <ToolBtn label="Elements and stickers" on={props.elements} onClick={props.onElements}><IconElements /></ToolBtn>
+        <ToolBtn label="Zoom window" on={props.zoomWindow} onClick={props.onZoomWindow}><IconZoomWindow /></ToolBtn>
       </div>
 
       {tool === 'pen' && (
@@ -94,6 +112,7 @@ export function Toolbar(props: {
             <option value="fountain">Fountain</option>
             <option value="ball">Ballpoint</option>
             <option value="brush">Brush</option>
+            <option value="pencil">Pencil</option>
           </select>
         </div>
       )}
@@ -130,6 +149,15 @@ export function Toolbar(props: {
         </div>
       )}
       {tool === 'lasso' && <div className="group hint">Draw around anything to select it</div>}
+      {tool === 'laser' && <div className="group hint">Point at things; the trail fades away</div>}
+      {tool === 'tape' && (
+        <div className="group">
+          {TAPE_COLORS.map((c) => (
+            <button key={c} aria-label={`Tape ${c}`} className={`color ${c === s.tapeColor ? 'on' : ''}`} style={{ background: c }} onClick={() => set({ tapeColor: c })} />
+          ))}
+          <span className="hint">Drag to cover; tap tape to reveal</span>
+        </div>
+      )}
 
       {showColors && (
         <div className="colors">

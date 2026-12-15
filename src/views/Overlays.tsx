@@ -107,6 +107,8 @@ export function SelectionFrame(props: {
   onLink: () => void
   /** Shown when the selection has handwriting that can become typed text. */
   onToText?: () => void
+  onLock?: () => void
+  onElement?: () => void
 }) {
   const { box, zoom } = props
   const pad = 6
@@ -133,6 +135,8 @@ export function SelectionFrame(props: {
         <button onClick={() => props.onAction('back')}>To back</button>
         <button onClick={props.onLink}>Link</button>
         {props.onToText && <button onClick={props.onToText}>To text</button>}
+        {props.onElement && <button onClick={props.onElement} title="Save as a reusable element">Element</button>}
+        {props.onLock && <button onClick={props.onLock} title="Lock so it can't be moved or erased">Lock</button>}
         <button className="danger" onClick={() => props.onAction('delete')}>
           Delete
         </button>

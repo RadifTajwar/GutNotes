@@ -6,6 +6,7 @@ import { pageH, pageW, type Page } from '../lib/types'
 export interface PageHandle {
   el: HTMLDivElement
   live: HTMLCanvasElement
+  base: HTMLCanvasElement
   dark: boolean
   w: number
 }
@@ -79,7 +80,7 @@ export function PageView(props: {
   }, [bgKey, visible, hasBg])
 
   useEffect(() => {
-    register(page.id, { el: elRef.current!, live: liveRef.current!, dark, w: pw })
+    register(page.id, { el: elRef.current!, live: liveRef.current!, base: baseRef.current!, dark, w: pw })
     return () => register(page.id, null)
   }, [page.id, dark, pw, register])
 

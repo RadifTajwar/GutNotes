@@ -7,6 +7,9 @@ function strokeOptions(s: Pick<Stroke, 'tool' | 'size' | 'pressure' | 'pen'>, la
   if (s.tool === 'highlighter' || s.pen === 'ball') {
     return { size: s.size, thinning: 0, smoothing: 0.5, streamline: 0.4, simulatePressure: false, last }
   }
+  if (s.pen === 'pencil') {
+    return { size: s.size * 0.9, thinning: 0.35, smoothing: 0.4, streamline: 0.35, simulatePressure: !s.pressure, last }
+  }
   if (s.pen === 'brush') {
     return { size: s.size * 1.6, thinning: 0.85, smoothing: 0.6, streamline: 0.5, simulatePressure: !s.pressure, last }
   }
@@ -79,11 +82,40 @@ export function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke, live = fals
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
     ctx.stroke(path)
+  } else if (s.pen === 'pencil') {
+    // Graphite: a grainy fill that lets the paper show through.
+    ctx.globalAlpha = 0.85
+    ctx.fillStyle = grain(ctx, s.color)
+    ctx.fill(strokePath(s, live))
   } else {
     ctx.fillStyle = s.color
     ctx.fill(strokePath(s, live))
   }
   ctx.restore()
+}
+
+const grains = new Map<string, HTMLCanvasElement>()
+function grain(ctx: CanvasRenderingContext2D, color: string): CanvasPattern | string {
+  let c = grains.get(color)
+  if (!c) {
+    c = document.createElement('canvas')
+    c.width = c.height = 64
+    const g = c.getContext('2d')!
+    g.fillStyle = color
+    // Deterministic noise so a stroke looks the same every time it's drawn.
+    let seed = 7
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+    for (let y = 0; y < 64; y++)
+      for (let x = 0; x < 64; x++) {
+        g.globalAlpha = 0.35 + rnd() * 0.65
+        g.fillRect(x, y, 1, 1)
+      }
+    grains.set(color, c)
+  }
+  const p = ctx.createPattern(c, 'repeat')
+  if (!p) return color
+  p.setTransform(new DOMMatrix().scale(0.5))
+  return p
 }
 
 // ---------- images ----------

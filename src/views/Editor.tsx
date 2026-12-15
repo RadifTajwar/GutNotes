@@ -10,15 +10,19 @@ import {
 import { PAPER_COLORS, TEMPLATES } from '../lib/paper'
 import {
   PAGE_SIZES, PAGE_W, pageH, pageW, type ImageItem, type LinkItem, type OutlineEntry, type Notebook, type Page, type PaperColor, type PaperTemplate, type Point,
-  type Stroke, type TextBox, type Tool,
+  type Stroke, type TextBox, type Tool, type StickyNote, type TapeItem,
 } from '../lib/types'
 import { PageView, type PageHandle } from './PageView'
 import { SelectionFrame, TextLayer } from './Overlays'
 import { DEFAULT_SETTINGS, PEN_COLORS, SIZES, Toolbar, type ToolSettings } from './Toolbar'
 import { Menu, Modal } from '../components/Modal'
 import { PaperPreview } from '../components/PaperPreview'
-import { IconBack, IconMinus, IconMore, IconPages, IconPlus, IconRedo, IconSearch, IconStylus, IconUndo } from '../components/Icons'
+import { IconBack, IconMinus, IconMore, IconPages, IconPlus, IconRedo, IconSearch, IconStylus, IconUndo, IconEye, IconPresent } from '../components/Icons'
 import { FindBar } from './FindBar'
+import {
+  ElementsPanel, nearRuler, normalizeClip, saveElement, snapToRuler, StickyLayer, STICKY_COLORS, TapeLayer, Ruler, ZoomWindow,
+  type RulerState, type ZoomBox,
+} from './Extras'
 import { PasswordDialog } from '../components/PasswordDialog'
 import { checkLock, isUnlocked, markUnlocked } from '../lib/lock'
 import { searchPage, type Hit } from '../lib/search'
@@ -52,7 +56,9 @@ interface Clip {
 }
 
 type Gesture =
-  | { kind: 'draw'; pointerId: number; pageId: string; stroke: Stroke; snapped: boolean; holdTimer?: number; holdAt?: [number, number] }
+  | { kind: 'draw'; pointerId: number; pageId: string; stroke: Stroke; snapped: boolean; holdTimer?: number; holdAt?: [number, number]; ruler?: boolean }
+  | { kind: 'laser'; pointerId: number; pageId: string }
+  | { kind: 'tape'; pointerId: number; pageId: string; start: [number, number]; end: [number, number] }
   | { kind: 'shape'; pointerId: number; pageId: string; start: [number, number]; stroke: Stroke }
   | { kind: 'erase'; pointerId: number; before: Map<string, Page> }
   | { kind: 'lasso'; pointerId: number; pageId: string; path: [number, number][] }
@@ -197,6 +203,17 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const [indexing, setIndexing] = useState(0)
   const [ocrLang, setOcrLangState] = useState(getOcrLang)
   const [langDialog, setLangDialog] = useState(false)
+  const [readOnly, setReadOnly] = useState(false)
+  const [presenting, setPresenting] = useState(false)
+  const [ruler, setRuler] = useState<RulerState | null>(null)
+  const rulerRef = useRef(ruler)
+  rulerRef.current = ruler
+  const [zoomBox, setZoomBox] = useState<ZoomBox | null>(null)
+  const [elementsOpen, setElementsOpen] = useState(false)
+  const [revealed, setRevealed] = useState<Set<string>>(new Set())
+  const editorRef = useRef<HTMLDivElement>(null)
+  const laser = useRef<{ pageId: string; pts: { x: number; y: number; t: number }[]; raf: number } | null>(null)
+  const stickyBase = useRef(new Map<string, Page>())
 
   const scrollerRef = useRef<HTMLDivElement>(null)
   const stackRef = useRef<HTMLDivElement>(null)
@@ -566,8 +583,10 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     }
     let changed = false
     const strokes: Stroke[] = []
+    const tapes = page.tapes?.filter((t) => !(px > t.x - r && px < t.x + t.w + r && py > t.y - r && py < t.y + t.h + r))
+    if (tapes && tapes.length !== page.tapes?.length) changed = true
     for (const s of page.strokes) {
-      if (settings.eraseHighlighterOnly && s.tool !== 'highlighter') {
+      if (s.locked || (settings.eraseHighlighterOnly && s.tool !== 'highlighter')) {
         strokes.push(s)
         continue
       }
@@ -582,7 +601,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     }
     if (!changed) return
     if (!before.has(pid)) before.set(pid, page)
-    putPage({ ...page, strokes })
+    putPage({ ...page, strokes, tapes })
   }
 
   // ---------- selection ----------
@@ -591,6 +610,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     if (!page || path.length < 3) return null
     const sel = emptySel(pid)
     for (const s of page.strokes) {
+      if (s.locked) continue
       const inside = s.points.filter(([x, y]) => pointInPolygon(x, y, path)).length
       if (inside / s.points.length >= 0.5) sel.strokes.add(s.id)
     }
@@ -599,16 +619,33 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       if (pointInPolygon(b.x + b.w / 2, b.y + b.h / 2, path)) sel.texts.add(t.id)
     }
     for (const im of page.images ?? []) {
+      if (im.locked) continue
       if (pointInPolygon(im.x + im.w / 2, im.y + im.h / 2, path)) sel.images.add(im.id)
     }
     return selCount(sel) ? sel : null
   }
 
-  const selectionAction = (a: 'copy' | 'cut' | 'duplicate' | 'delete' | 'front' | 'back') => {
+  const selectionAction = (a: 'copy' | 'cut' | 'duplicate' | 'delete' | 'front' | 'back' | 'lock' | 'element') => {
     const sel = selRef.current
     const page = sel && getPage(sel.pageId)
     if (!sel || !page) return
     const clip = takeSelection(page, sel)
+    if (a === 'lock') {
+      commit({
+        ...page,
+        strokes: page.strokes.map((s) => (sel.strokes.has(s.id) ? { ...s, locked: true } : s)),
+        images: page.images?.map((i) => (sel.images.has(i.id) ? { ...i, locked: true } : i)),
+      })
+      setSelection(null)
+      flash('Locked. Unlock from the More menu.')
+      return
+    }
+    if (a === 'element') {
+      const box = selectionBox(page, sel)
+      if (!box) return
+      void saveElement(normalizeClip(clip, box), box.w, box.h).then(() => flash('Saved to Elements'))
+      return
+    }
     if (a === 'copy' || a === 'cut') {
       localStorage.setItem(CLIP_KEY, JSON.stringify(clip))
       pasteCount.current = 0
@@ -666,6 +703,128 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     next.texts.add(t.id)
     setSelection(next)
   }
+
+  const flash = (msg: string) => {
+    setBusy(msg)
+    window.setTimeout(() => setBusy((b) => (b === msg ? null : b)), 1800)
+  }
+  /** The middle of what's on screen, in the current page's units. */
+  const viewCenter = (): { page: Page; x: number; y: number } | null => {
+    const page = pagesRef.current[currentPageRef.current]
+    const sc = scrollerRef.current
+    if (!page || !sc || !handles.current.get(page.id)) return null
+    const r = sc.getBoundingClientRect()
+    const [x, y] = toPage(page.id, r.left + r.width / 2, r.top + r.height / 2)
+    return { page, x: Math.min(pageW(page) - 60, Math.max(60, x)), y: Math.min(pageH(page) - 60, Math.max(60, y)) }
+  }
+  const addSticky = () => {
+    const c = viewCenter()
+    if (!c) return
+    const n: StickyNote = { id: newId(), x: c.x - 110, y: c.y - 90, w: 220, h: 180, color: STICKY_COLORS[0], text: '', rotation: -2 }
+    commit({ ...c.page, stickies: [...(c.page.stickies ?? []), n] })
+  }
+  const stickyLive = (pid: string, n: StickyNote) => {
+    const page = getPage(pid)
+    if (!page) return
+    if (!stickyBase.current.has(n.id)) stickyBase.current.set(n.id, page)
+    putPage({ ...page, stickies: page.stickies?.map((x) => (x.id === n.id ? n : x)) }, false)
+  }
+  const stickyCommit = (pid: string, n: StickyNote | null, id: string) => {
+    const page = getPage(pid)
+    if (!page) return
+    const before = stickyBase.current.get(id) ?? page
+    stickyBase.current.delete(id)
+    const stickies = n ? page.stickies?.map((x) => (x.id === id ? n : x)) : page.stickies?.filter((x) => x.id !== id)
+    commit({ ...page, stickies }, before)
+  }
+  const insertClipAtCenter = (clip: Clip) => {
+    const c = viewCenter()
+    if (!c) return
+    let w = 0
+    let h = 0
+    for (const s of clip.strokes) for (const [x, y] of s.points) (w = Math.max(w, x)), (h = Math.max(h, y))
+    for (const t of clip.texts) (w = Math.max(w, t.x + t.w)), (h = Math.max(h, t.y + 40))
+    for (const i of clip.images) (w = Math.max(w, i.x + i.w)), (h = Math.max(h, i.y + i.h))
+    const [next, sel] = addClip(c.page, clip, c.x - w / 2, c.y - h / 2)
+    commit(next)
+    setToolState('lasso')
+    setSelection(sel)
+  }
+  const insertSticker = (src: string) => {
+    const c = viewCenter()
+    if (!c) return
+    const item: ImageItem = { id: newId(), src, x: c.x - 48, y: c.y - 48, w: 96, h: 96 }
+    commit({ ...c.page, images: [...(c.page.images ?? []), item] })
+    const sel = emptySel(c.page.id)
+    sel.images.add(item.id)
+    setToolState('lasso')
+    setSelection(sel)
+  }
+  const unlockAll = () => {
+    const page = pagesRef.current[currentPageRef.current]
+    if (!page) return
+    commit({
+      ...page,
+      strokes: page.strokes.map((s) => (s.locked ? { ...s, locked: undefined } : s)),
+      images: page.images?.map((i) => (i.locked ? { ...i, locked: undefined } : i)),
+    })
+  }
+  // The laser trail fades out over a second, then the live layer is cleared.
+  const laserFrame = () => {
+    const L = laser.current
+    if (!L) return
+    const now = performance.now()
+    L.pts = L.pts.filter((p) => now - p.t < 900)
+    const lc = liveCtx(L.pageId)
+    if (lc && L.pts.length > 1) {
+      const z = currentZoom.current
+      for (let i = 1; i < L.pts.length; i++) {
+        const a = L.pts[i - 1]
+        const b = L.pts[i]
+        const k = 1 - (now - b.t) / 900
+        lc.ctx.strokeStyle = `rgba(255,40,40,${k})`
+        lc.ctx.shadowColor = 'rgba(255,60,60,0.9)'
+        lc.ctx.shadowBlur = 10 / z
+        lc.ctx.lineWidth = (5 * k + 1) / z
+        lc.ctx.lineCap = 'round'
+        lc.ctx.beginPath()
+        lc.ctx.moveTo(a.x, a.y)
+        lc.ctx.lineTo(b.x, b.y)
+        lc.ctx.stroke()
+      }
+    }
+    if (L.pts.length || gesture.current?.kind === 'laser') L.raf = requestAnimationFrame(laserFrame)
+    else {
+      clearLive(L.pageId)
+      laser.current = null
+    }
+  }
+  const togglePresent = async () => {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen()
+      return
+    }
+    setSidebar(false)
+    setFindOpen(false)
+    setToolState('laser')
+    setPresenting(true)
+    await editorRef.current?.requestFullscreen?.().catch(() => {})
+    requestAnimationFrame(() => {
+      const sc = scrollerRef.current
+      const page = pagesRef.current[currentPageRef.current]
+      if (sc && page) {
+        zoomTo(Math.min((sc.clientHeight - 24) / pageH(page), (sc.clientWidth - 24) / pageW(page)))
+        scrollToPage(page.id)
+      }
+    })
+  }
+  useEffect(() => {
+    const on = () => {
+      if (!document.fullscreenElement) setPresenting(false)
+    }
+    document.addEventListener('fullscreenchange', on)
+    return () => document.removeEventListener('fullscreenchange', on)
+  }, [])
 
   const recolorSelection = (color: string) => {
     const sel = selRef.current
@@ -779,7 +938,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       }
     }
     const wantsPan =
-      tool === 'hand' || spaceDown.current || (e.pointerType === 'mouse' && e.button === 1) || (e.pointerType === 'touch' && stylusOnly)
+      ((readOnly || presenting) && tool !== 'laser') || tool === 'hand' || spaceDown.current || (e.pointerType === 'mouse' && e.button === 1) || (e.pointerType === 'touch' && stylusOnly)
     if (editingText) (document.activeElement as HTMLElement | null)?.blur?.()
     scroller.setPointerCapture(e.pointerId)
     if (wantsPan) {
@@ -797,7 +956,22 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       setSelection(null)
       return
     }
-    const [x, y] = toPage(pid, e.clientX, e.clientY)
+    const rulerHit = !!ruler && (tool === 'pen' || tool === 'highlighter') && nearRuler(ruler, e.clientX, e.clientY)
+    const [x, y] = rulerHit ? toPage(pid, ...snapToRuler(ruler!, e.clientX, e.clientY)) : toPage(pid, e.clientX, e.clientY)
+
+    if (tool === 'laser') {
+      if (laser.current && laser.current.pageId !== pid) clearLive(laser.current.pageId)
+      if (!laser.current || laser.current.pageId !== pid) laser.current = { pageId: pid, pts: [], raf: 0 }
+      laser.current.pts.push({ x, y, t: performance.now() })
+      gesture.current = { kind: 'laser', pointerId: e.pointerId, pageId: pid }
+      cancelAnimationFrame(laser.current.raf)
+      laser.current.raf = requestAnimationFrame(laserFrame)
+      return
+    }
+    if (tool === 'tape') {
+      gesture.current = { kind: 'tape', pointerId: e.pointerId, pageId: pid, start: [x, y], end: [x, y] }
+      return
+    }
 
     if (tool === 'lasso') {
       const sel = selRef.current
@@ -846,15 +1020,17 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       points: [[x, y, hasPressure ? e.pressure : 0.5]],
     }
     if (tool === 'pen' && settings.penType !== 'fountain') stroke.pen = settings.penType
+    if (stroke.pen === 'pencil' && (e.tiltX || e.tiltY)) stroke.size *= 1 + Math.min(60, Math.hypot(e.tiltX, e.tiltY)) / 60
+    if (rulerHit) stroke.pen = 'ball'
     if (tool === 'shape') {
       stroke.shape = true
       if (settings.shapeFill && settings.shapeKind !== 'line' && settings.shapeKind !== 'arrow') stroke.fill = `${settings.penColor}33`
       gesture.current = { kind: 'shape', pointerId: e.pointerId, pageId: pid, start: [x, y], stroke }
       return
     }
-    const g: Gesture = { kind: 'draw', pointerId: e.pointerId, pageId: pid, stroke, snapped: false }
+    const g: Gesture = { kind: 'draw', pointerId: e.pointerId, pageId: pid, stroke, snapped: false, ruler: rulerHit }
     gesture.current = g
-    armHold(g, x, y)
+    if (!rulerHit) armHold(g, x, y)
     const lc = liveCtx(pid)
     if (lc) drawStroke(lc.ctx, stroke, true, lc.dark)
   }
@@ -909,6 +1085,25 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       return
     }
     const [x, y] = toPage(g.pageId, e.clientX, e.clientY)
+    if (g.kind === 'laser') {
+      const now = performance.now()
+      for (const ev of evs) {
+        const [px, py] = toPage(g.pageId, ev.clientX, ev.clientY)
+        laser.current?.pts.push({ x: px, y: py, t: now })
+      }
+      return
+    }
+    if (g.kind === 'tape') {
+      g.end = [x, y]
+      const lc = liveCtx(g.pageId)
+      if (lc) {
+        const t = tapeRect(g.start, g.end)
+        lc.ctx.fillStyle = settings.tapeColor
+        lc.ctx.globalAlpha = 0.85
+        lc.ctx.fillRect(t.x, t.y, t.w, t.h)
+      }
+      return
+    }
     if (g.kind === 'lasso') {
       g.path.push([x, y])
       const lc = liveCtx(g.pageId)
@@ -957,10 +1152,10 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     // draw
     if (g.snapped) return
     for (const ev of evs) {
-      const [px, py] = toPage(g.pageId, ev.clientX, ev.clientY)
+      const [px, py] = g.ruler && rulerRef.current ? toPage(g.pageId, ...snapToRuler(rulerRef.current, ev.clientX, ev.clientY)) : toPage(g.pageId, ev.clientX, ev.clientY)
       g.stroke.points.push([px, py, g.stroke.pressure ? ev.pressure : 0.5] as Point)
     }
-    if (g.holdAt && Math.hypot(x - g.holdAt[0], y - g.holdAt[1]) > 3) armHold(g, x, y)
+    if (!g.ruler && g.holdAt && Math.hypot(x - g.holdAt[0], y - g.holdAt[1]) > 3) armHold(g, x, y)
     const lc = liveCtx(g.pageId)
     if (lc) drawStroke(lc.ctx, g.stroke, true, lc.dark)
   }
@@ -993,7 +1188,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         if (cancelled) return
         const page = getPage(g.pageId)
         if (!page) return
-        if (g.stroke.tool === 'pen' && !g.snapped && isScribble(g.stroke.points)) {
+        if (g.stroke.tool === 'pen' && !g.snapped && !g.ruler && isScribble(g.stroke.points)) {
           // Scribbling over ink deletes what it touches.
           const hit = (s: Stroke) => g.stroke.points.some(([x, y], i) => i % 2 === 0 && hitsStroke(s, x, y, 1))
           const victims = new Set(page.strokes.filter(hit).map((s) => s.id))
@@ -1004,6 +1199,18 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
           }
         }
         commit({ ...page, strokes: [...page.strokes, g.stroke] })
+        return
+      }
+      case 'laser':
+        return
+      case 'tape': {
+        clearLive(g.pageId)
+        const page = getPage(g.pageId)
+        if (cancelled || !page) return
+        const t = tapeRect(g.start, g.end)
+        if (t.w < 12) return
+        const item: TapeItem = { id: newId(), ...t, color: settings.tapeColor }
+        commit({ ...page, tapes: [...(page.tapes ?? []), item] })
         return
       }
       case 'shape': {
@@ -1109,13 +1316,17 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         selectionAction('delete')
       } else if (e.key === 'Escape') {
         setSelection(null)
-      } else if (!mod && (e.key === 'PageDown' || e.key === 'PageUp' || (horizontalRef.current && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')))) {
+        if (presenting) {
+          if (document.fullscreenElement) void document.exitFullscreen()
+          setPresenting(false)
+        }
+      } else if (!mod && (e.key === 'PageDown' || e.key === 'PageUp' || ((horizontalRef.current || presenting) && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) || (presenting && (e.key === 'ArrowDown' || e.key === 'ArrowUp')))) {
         e.preventDefault()
-        const dir = e.key === 'PageDown' || e.key === 'ArrowRight' ? 1 : -1
+        const dir = e.key === 'PageDown' || e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1
         const next = pagesRef.current[Math.min(pagesRef.current.length - 1, Math.max(0, currentPageRef.current + dir))]
         if (next) scrollToPage(next.id)
       } else if (!mod) {
-        const keys: Record<string, Tool> = { p: 'pen', h: 'highlighter', e: 'eraser', l: 'lasso', s: 'shape', t: 'text' }
+        const keys: Record<string, Tool> = { p: 'pen', h: 'highlighter', e: 'eraser', l: 'lasso', s: 'shape', t: 'text', k: 'laser' }
         if (keys[k]) setTool(keys[k])
         else if (e.key === ' ') {
           spaceDown.current = true
@@ -1371,7 +1582,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const linksLive = tool === 'hand' || tool === 'lasso'
 
   return (
-    <div className="editor">
+    <div className={`editor ${presenting ? 'presenting' : ''} ${readOnly ? 'read-only' : ''}`} ref={editorRef}>
       <header className="ed-header">
         <button className="icon-btn" aria-label="Back to library" onClick={() => go.library(nb?.folderId ?? null)}>
           <IconBack />
@@ -1418,6 +1629,18 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         >
           <IconStylus />
         </button>
+        <button
+          className={`icon-btn ${readOnly ? 'on' : ''}`}
+          aria-label="Read-only mode"
+          aria-pressed={readOnly}
+          title={readOnly ? 'Read-only: tap to edit again' : 'Read-only: browse without making marks'}
+          onClick={() => setReadOnly((v) => !v)}
+        >
+          <IconEye />
+        </button>
+        <button className="icon-btn" aria-label="Present" title="Present full screen with a laser pointer" onClick={() => void togglePresent()}>
+          <IconPresent />
+        </button>
         <button className={`icon-btn ${findOpen ? 'on' : ''}`} aria-label="Find in notebook" title="Find (Ctrl/Cmd+F)" onClick={() => setFindOpen((v) => !v)}>
           <IconSearch />
         </button>
@@ -1435,6 +1658,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                 { label: 'Paper, size and template…', onSelect: () => setTemplateDialog(true) },
                 ...(readClip() ? [{ label: 'Paste', onSelect: () => pasteClip(readClip()!) }] : []),
                 { label: 'Clear this page', onSelect: clearCurrentPage },
+                ...(cur && (cur.strokes.some((x) => x.locked) || cur.images?.some((x) => x.locked)) ? [{ label: 'Unlock objects on this page', onSelect: unlockAll }] : []),
                 { label: horizontal ? 'Scroll pages vertically' : 'Scroll pages horizontally', onSelect: () => setHorizontal((v) => !v) },
                 {
                   label: `Handwriting recognition: ${OCR_LANGUAGES.find((l) => l.id === ocrLang)?.label ?? ocrLang}…`,
@@ -1499,7 +1723,38 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
           />
         )}
         <div className="ed-main">
-          <Toolbar tool={tool} setTool={setTool} s={settings} set={set} onInsertImage={(f) => void insertImage(f)} />
+          {!readOnly && !presenting && (
+            <Toolbar
+              tool={tool}
+              setTool={setTool}
+              s={settings}
+              set={set}
+              onInsertImage={(f) => void insertImage(f)}
+              ruler={!!ruler}
+              onRuler={() => {
+                const r = scrollerRef.current?.getBoundingClientRect()
+                setRuler((v) => (v || !r ? null : { cx: r.left + r.width / 2, cy: r.top + r.height / 2, angle: 0 }))
+              }}
+              onSticky={addSticky}
+              elements={elementsOpen}
+              onElements={() => setElementsOpen((v) => !v)}
+              zoomWindow={!!zoomBox}
+              onZoomWindow={() => {
+                if (zoomBox) return setZoomBox(null)
+                const c = viewCenter()
+                if (c) setZoomBox({ pageId: c.page.id, x: 40, y: Math.max(40, c.y - 120), w: 300, h: 80 })
+              }}
+            />
+          )}
+          {presenting && (
+            <>
+              <div className="present-hint">Laser pointer · arrow keys change page · Esc to exit</div>
+              <button className="btn present-exit" onClick={() => (document.fullscreenElement ? void document.exitFullscreen() : undefined, setPresenting(false))}>
+                Exit
+              </button>
+            </>
+          )}
+          {readOnly && <div className="present-hint">Read-only · tap the eye to edit again</div>}
           <div
             className={`scroller tool-${tool} ${horizontal ? 'horizontal' : ''}`}
             ref={scrollerRef}
@@ -1530,6 +1785,34 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                         onEndEdit={(tid) => endText(p.id, tid)}
                       />
                     ) : null}
+                    {p.stickies?.length ? (
+                      <StickyLayer
+                        notes={p.stickies}
+                        zoom={zoom}
+                        readOnly={readOnly || presenting}
+                        onLive={(n) => stickyLive(p.id, n)}
+                        onCommit={(n, sid) => stickyCommit(p.id, n, sid)}
+                      />
+                    ) : null}
+                    {p.tapes?.length ? (
+                      <TapeLayer
+                        tapes={p.tapes}
+                        zoom={zoom}
+                        revealed={revealed}
+                        interactive={readOnly || presenting || tool === 'hand' || tool === 'lasso' || tool === 'tape' || tool === 'laser'}
+                        onTap={(tid) =>
+                          setRevealed((r) => {
+                            const n = new Set(r)
+                            if (n.has(tid)) n.delete(tid)
+                            else n.add(tid)
+                            return n
+                          })
+                        }
+                      />
+                    ) : null}
+                    {zoomBox?.pageId === p.id && (
+                      <div className="zw-box" style={{ left: zoomBox.x * zoom, top: zoomBox.y * zoom, width: zoomBox.w * zoom, height: zoomBox.h * zoom }} />
+                    )}
                     {p.links?.map((l) => (
                       <a
                         key={l.id}
@@ -1563,6 +1846,8 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                         onColor={recolorSelection}
                         onAction={selectionAction}
                         onLink={addLinkFromSelection}
+                        onLock={() => selectionAction('lock')}
+                        onElement={() => selectionAction('element')}
                         onToText={selPage?.strokes.some((s) => selection.strokes.has(s.id) && s.tool === 'pen' && !s.shape) ? () => void convertToText() : undefined}
                       />
                     )}
@@ -1571,6 +1856,27 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
               </div>
             )}
           </div>
+          {ruler && <Ruler r={ruler} onChange={setRuler} onClose={() => setRuler(null)} />}
+          {elementsOpen && <ElementsPanel onInsertClip={insertClipAtCenter} onInsertSticker={insertSticker} onClose={() => setElementsOpen(false)} />}
+          {zoomBox && getPage(zoomBox.pageId) && !readOnly && !presenting && (
+            <ZoomWindow
+              page={getPage(zoomBox.pageId)!}
+              base={handles.current.get(zoomBox.pageId)?.base ?? null}
+              box={zoomBox}
+              onBox={setZoomBox}
+              makeStroke={(x, y, pressure, type) => {
+                const hp = type === 'pen' && pressure > 0
+                const st: Stroke = { id: newId(), tool: 'pen', color: settings.penColor, size: SIZES.pen[settings.sizeIdx.pen], pressure: hp, points: [[x, y, hp ? pressure : 0.5]] }
+                if (settings.penType !== 'fountain') st.pen = settings.penType
+                return st
+              }}
+              onStroke={(st) => {
+                const page = getPage(zoomBox.pageId)
+                if (page) commit({ ...page, strokes: [...page.strokes, st] })
+              }}
+              onClose={() => setZoomBox(null)}
+            />
+          )}
         </div>
       </div>
 
@@ -1812,4 +2118,13 @@ function PaperDialog(props: {
       </div>
     </Modal>
   )
+}
+
+/** A tape strip from a drag: thin drags become a strip of standard height. */
+function tapeRect(a: [number, number], b: [number, number]) {
+  const x = Math.min(a[0], b[0])
+  const y = Math.min(a[1], b[1])
+  const w = Math.abs(a[0] - b[0])
+  const h = Math.abs(a[1] - b[1])
+  return h < 26 ? { x, y: (a[1] + b[1]) / 2 - 14, w, h: 28 } : { x, y, w: Math.max(w, 28), h }
 }

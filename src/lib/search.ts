@@ -51,6 +51,10 @@ export async function pageLines(page: Page): Promise<(TextLine & { source: HitSo
     const lh = b.h / Math.max(1, rows.length)
     rows.forEach((r, i) => r.trim() && lines.push({ source: 'text', t: r, x: b.x, y: b.y + i * lh, w: b.w, h: lh }))
   }
+  for (const n of page.stickies ?? []) {
+    const rows = n.text.split('\n')
+    rows.forEach((r, i) => r.trim() && lines.push({ source: 'text', t: r, x: n.x + 12, y: n.y + 14 + i * 21, w: n.w - 24, h: 21 }))
+  }
   if (page.pdf) for (const l of await pdfPageText(page.pdf.fileId, page.pdf.index)) lines.push({ ...l, source: 'pdf' })
   for (const l of page.ocr?.lines ?? []) lines.push({ ...l, source: 'ink' })
   return lines

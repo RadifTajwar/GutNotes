@@ -2,7 +2,7 @@ import { getFile } from './files'
 import { drawImageItem, drawStroke, loadImage } from './ink'
 import { drawPaper } from './paper'
 import { renderPdfPage } from './pdf'
-import { pageH, pageW, type Page, type TextBox } from './types'
+import { pageH, pageW, type Page, type StickyNote, type TextBox } from './types'
 
 export const FONT_CSS: Record<TextBox['font'], string> = {
   sans: 'ui-rounded, system-ui, -apple-system, "Segoe UI", sans-serif',
@@ -76,6 +76,26 @@ export function drawTexts(ctx: CanvasRenderingContext2D, texts: TextBox[]) {
   }
 }
 
+export function drawStickies(ctx: CanvasRenderingContext2D, notes: StickyNote[]) {
+  for (const n of notes) {
+    ctx.save()
+    ctx.translate(n.x + n.w / 2, n.y + n.h / 2)
+    ctx.rotate((n.rotation * Math.PI) / 180)
+    ctx.translate(-n.w / 2, -n.h / 2)
+    ctx.shadowColor = 'rgba(0,0,0,0.18)'
+    ctx.shadowBlur = 8
+    ctx.shadowOffsetY = 3
+    ctx.fillStyle = n.color
+    ctx.fillRect(0, 0, n.w, n.h)
+    ctx.shadowColor = 'transparent'
+    ctx.fillStyle = '#2a2a2a'
+    ctx.font = `16px ${FONT_CSS.sans}`
+    ctx.textBaseline = 'top'
+    wrapText(ctx, n.text, n.w - 24).forEach((line, i) => ctx.fillText(line, 12, 14 + i * 21))
+    ctx.restore()
+  }
+}
+
 /** Draws everything on a page, including text, into a new canvas. */
 export async function renderPage(page: Page, scale: number, opts: { background?: boolean } = {}) {
   const w = pageW(page)
@@ -93,6 +113,7 @@ export async function renderPage(page: Page, scale: number, opts: { background?:
   const dark = page.paperColor === 'dark' && !page.pdf && !page.bgFileId
   for (const s of page.strokes) drawStroke(ctx, s, false, dark)
   drawTexts(ctx, page.texts ?? [])
+  drawStickies(ctx, page.stickies ?? [])
   return c
 }
 

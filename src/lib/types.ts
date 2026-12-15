@@ -1,8 +1,8 @@
 export type PaperTemplate = 'blank' | 'lined' | 'grid' | 'dotted' | 'cornell'
 export type PaperColor = 'white' | 'cream' | 'dark'
 
-export type Tool = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'shape' | 'text' | 'hand'
-export type PenType = 'fountain' | 'ball' | 'brush'
+export type Tool = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'shape' | 'text' | 'hand' | 'tape' | 'laser'
+export type PenType = 'fountain' | 'ball' | 'brush' | 'pencil'
 export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse' | 'triangle'
 export type EraserMode = 'stroke' | 'partial'
 
@@ -23,6 +23,8 @@ export interface Stroke {
   shape?: boolean
   /** Fill colour for closed shapes. */
   fill?: string
+  /** Locked items can't be selected or erased until unlocked. */
+  locked?: boolean
 }
 
 export interface TextBox {
@@ -45,6 +47,29 @@ export interface ImageItem {
   h: number
   /** data: URL of the image. */
   src: string
+  locked?: boolean
+}
+
+/** A strip of tape that hides what's under it until tapped (a study aid). */
+export interface TapeItem {
+  id: string
+  x: number
+  y: number
+  w: number
+  h: number
+  color: string
+}
+
+export interface StickyNote {
+  id: string
+  x: number
+  y: number
+  w: number
+  h: number
+  color: string
+  text: string
+  /** Degrees. */
+  rotation: number
 }
 
 export interface Page {
@@ -56,6 +81,8 @@ export interface Page {
   texts?: TextBox[]
   images?: ImageItem[]
   links?: LinkItem[]
+  tapes?: TapeItem[]
+  stickies?: StickyNote[]
   /** Page size in page units; missing means A4 portrait. */
   w?: number
   h?: number

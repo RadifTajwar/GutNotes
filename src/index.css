@@ -292,3 +292,44 @@ label.tool { cursor: pointer; }
 .error-text { color: var(--danger); font-size: 13px; font-weight: 600; }
 .editor.locked { background: var(--bg); }
 .list .card-meta > div:first-child { flex: 1; }
+
+/* ---------- phase 6: editor tools ---------- */
+.toolbar .tools.extra { border-left: 1px solid var(--line); padding-left: 6px; margin-left: 2px; }
+.tape { position: absolute; z-index: 4; border-radius: 3px; opacity: 1; pointer-events: none; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+  background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.18) 0 6px, transparent 6px 12px); transition: opacity 0.15s; }
+.tape.live { pointer-events: auto; cursor: pointer; }
+.tape.revealed { opacity: 0.18; }
+.sticky { position: absolute; z-index: 5; display: flex; flex-direction: column; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); border-radius: 2px; transform-origin: center; }
+.sticky-bar { display: flex; align-items: center; gap: 4px; padding: 4px 6px; cursor: grab; min-height: 22px; background: rgba(0, 0, 0, 0.05); touch-action: none; }
+.sticky-bar button { width: 16px; height: 16px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.15); padding: 0; font-size: 12px; line-height: 1; background: transparent; }
+.sticky-bar .spacer { flex: 1; }
+.sticky textarea { flex: 1; border: 0; background: transparent; resize: none; padding: 6px 12px; font: inherit; font-size: 1em; color: #2a2a2a; outline: none; }
+.sticky-size { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 50%, rgba(0, 0, 0, 0.2) 50%); }
+.ruler { position: fixed; z-index: 30; border-radius: 8px; background: rgba(250, 250, 245, 0.78); backdrop-filter: blur(2px); border: 1px solid rgba(0, 0, 0, 0.25); box-shadow: var(--shadow); cursor: move; touch-action: none;
+  background-image: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.55) 0 1px, transparent 1px 10px), repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.55) 0 1px, transparent 1px 50px);
+  background-size: 100% 10px, 100% 18px; background-repeat: no-repeat; }
+.ruler-angle { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -30%); font-size: 13px; font-weight: 700; color: var(--ink); }
+.ruler-rotate, .ruler-close { position: absolute; top: 50%; transform: translateY(-30%); width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); font-size: 14px; cursor: pointer; }
+.ruler-rotate { right: 8px; cursor: grab; }
+.ruler-close { left: 8px; }
+.zoom-window { position: absolute; left: 0; right: 0; bottom: 0; z-index: 25; height: 270px; background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.08); display: flex; flex-direction: column; }
+.zw-bar { display: flex; align-items: center; gap: 6px; padding: 6px 12px; }
+.zw-bar .btn { padding: 5px 12px; }
+.zw-canvas { position: relative; flex: 1; margin: 0 12px 12px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; touch-action: none; }
+.zw-canvas canvas { position: absolute; inset: 0; }
+.zw-box { position: absolute; z-index: 3; outline: 2px solid #1f6f62; background: rgba(31, 111, 98, 0.06); pointer-events: none; border-radius: 3px; }
+.elements-panel { position: absolute; right: 16px; top: 72px; z-index: 26; width: 300px; max-height: 70%; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 12px; }
+.ep-head { display: flex; align-items: center; }
+.ep-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; }
+.ep-item { position: relative; }
+.ep-item > button:first-child, .ep-grid.stickers button { width: 100%; aspect-ratio: 1; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); display: grid; place-items: center; padding: 4px; font-size: 26px; }
+.ep-item img { max-width: 100%; max-height: 100%; }
+.ep-del { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); font-size: 12px; line-height: 1; padding: 0; }
+.present-hint { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 20; background: rgba(34, 37, 43, 0.75); color: #fff; font-size: 12px; padding: 5px 12px; border-radius: 999px; pointer-events: none; }
+.editor.presenting .ed-header, .editor.presenting .find-bar { display: none; }
+.editor.presenting .scroller { background: #111; }
+.editor.presenting .present-hint { animation: fade-hint 3s forwards; }
+@keyframes fade-hint { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+.scroller.tool-laser { cursor: crosshair; }
+.scroller.tool-tape { cursor: cell; }
+.present-exit { position: absolute; top: 10px; right: 14px; z-index: 21; opacity: 0.35; } .present-exit:hover { opacity: 1; }
