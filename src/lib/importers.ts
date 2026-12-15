@@ -1,4 +1,5 @@
 import * as store from './db'
+import { listFonts } from './fonts'
 import { deleteFile, listFiles, saveFile } from './files'
 import { newId } from './id'
 import { openPdfData, pdfLinks, pdfOutline, pdfPageSizes } from './pdf'
@@ -132,7 +133,7 @@ export async function exportBackup(only?: Set<string>) {
   const notebooks = (await store.listNotebooks()).filter((n) => !only || only.has(n.id))
   const pages: Page[] = []
   for (const nb of notebooks) pages.push(...(await store.getPages(nb)))
-  const used = new Set(pages.flatMap((p) => [p.pdf?.fileId, p.bgFileId]).filter(Boolean) as string[])
+  const used = new Set([...pages.flatMap((p) => [p.pdf?.fileId, p.bgFileId]), ...notebooks.flatMap((n) => (n.recordings ?? []).map((r) => r.fileId))].filter(Boolean) as string[])
   const files = await Promise.all(
     (await listFiles()).filter((f) => used.has(f.id)).map(async (f) => ({ id: f.id, name: f.name, type: f.type, data: await toBase64(f.data) })),
   )
@@ -156,5 +157,7 @@ export async function pruneFiles() {
   const notebooks = await store.listNotebooks()
   const used = new Set<string>()
   for (const nb of notebooks) for (const p of await store.getPages(nb)) [p.pdf?.fileId, p.bgFileId].forEach((id) => id && used.add(id))
+  for (const nb of notebooks) for (const r of nb.recordings ?? []) used.add(r.fileId)
+  for (const f of listFonts()) used.add(f.fileId)
   for (const f of await listFiles()) if (!used.has(f.id) && Date.now() - f.createdAt > 60_000) await deleteFile(f.id)
 }

@@ -60,3 +60,5 @@ export const IconElements = I(<><circle cx="7.5" cy="7.5" r="3.5" /><rect x="13"
 export const IconZoomWindow = I(<><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 14h18" /><rect x="7" y="6.5" width="6" height="4" rx="1" /></>)
 export const IconEye = I(<><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" /></>)
 export const IconPresent = I(<><rect x="3" y="4" width="18" height="12" rx="1.5" /><path d="M12 16v4M8 20h8" /><path d="M10 8l4 2-4 2z" /></>)
+export const IconMic = I(<><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21" /></>)
+export const IconTimer = I(<><circle cx="12" cy="13" r="7.5" /><path d="M12 9v4l2.5 2M10 2.5h4" /></>)

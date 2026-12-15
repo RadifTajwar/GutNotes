@@ -4,6 +4,8 @@ import {
   IconShapes, IconText, IconTriangle, IconTape, IconLaser, IconRuler, IconSticky, IconElements, IconZoomWindow,
 } from '../components/Icons'
 import { TAPE_COLORS } from './Extras'
+import { addFont, listFonts } from '../lib/fonts'
+import { useState } from 'react'
 import { FONTS } from './Overlays'
 
 export const PEN_COLORS = ['#1d1d1f', '#1f4fbf', '#c62f2f', '#1f7a4a', '#7a3fb8', '#ffffff']
@@ -66,6 +68,8 @@ export function Toolbar(props: {
   onZoomWindow: () => void
 }) {
   const { tool, s, set } = props
+  const [fonts, setFonts] = useState(listFonts)
+  const [fontInput, setFontInput] = useState<HTMLInputElement | null>(null)
   const colorKey = tool === 'highlighter' ? 'hlColor' : tool === 'text' ? 'textColor' : 'penColor'
   const colors = tool === 'highlighter' ? HIGHLIGHT_COLORS : PEN_COLORS
   const showColors = tool === 'pen' || tool === 'highlighter' || tool === 'shape' || tool === 'text'
@@ -141,11 +145,41 @@ export function Toolbar(props: {
       )}
       {tool === 'text' && (
         <div className="group">
-          <select className="mini-select" value={s.textFont} aria-label="Font" onChange={(e) => set({ textFont: e.target.value as TextBox['font'] })}>
+          <select
+            className="mini-select"
+            value={s.textFont}
+            aria-label="Font"
+            onChange={(e) => {
+              if (e.target.value === '+add') fontInput?.click()
+              else set({ textFont: e.target.value as TextBox['font'] })
+            }}
+          >
             {Object.entries(FONTS).map(([k, f]) => (
               <option key={k} value={k}>{f.label}</option>
             ))}
+            {fonts.map((f) => (
+              <option key={f.id} value={`custom:${f.id}`}>{f.name}</option>
+            ))}
+            <option value="+add">Add a font…</option>
           </select>
+          <input
+            ref={setFontInput}
+            type="file"
+            hidden
+            accept=".ttf,.otf,.woff,.woff2,font/*"
+            onChange={async (e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (!file) return
+              try {
+                const f = await addFont(file)
+                setFonts(listFonts())
+                set({ textFont: `custom:${f.id}` })
+              } catch {
+                alert("That file couldn't be read as a font.")
+              }
+            }}
+          />
         </div>
       )}
       {tool === 'lasso' && <div className="group hint">Draw around anything to select it</div>}

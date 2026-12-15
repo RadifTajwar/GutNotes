@@ -2,7 +2,7 @@ import { BlendMode, PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage 
 import { getFile } from './files'
 import { HIGHLIGHT_ALPHA, strokeSvgPath } from './ink'
 import { drawBackground, loadBackground, renderPage } from './render'
-import { pageH, pageW, type Page, type TextBox } from './types'
+import { pageH, pageW, type Page } from './types'
 
 const PT = 0.75 // page units (1/96 in) to PDF points (1/72 in)
 
@@ -37,7 +37,7 @@ function wrap(font: PDFFont, size: number, text: string, max: number) {
   return lines
 }
 
-async function drawPageContent(doc: PDFDocument, out: PDFPage, page: Page, fonts: Record<TextBox['font'], PDFFont>) {
+async function drawPageContent(doc: PDFDocument, out: PDFPage, page: Page, fonts: Record<string, PDFFont>) {
   // Page units start at the top-left of the visible (crop) box.
   const box = out.getCropBox()
   const X0 = box.x

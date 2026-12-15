@@ -333,3 +333,34 @@ label.tool { cursor: pointer; }
 .scroller.tool-laser { cursor: crosshair; }
 .scroller.tool-tape { cursor: cell; }
 .present-exit { position: absolute; top: 10px; right: 14px; z-index: 21; opacity: 0.35; } .present-exit:hover { opacity: 1; }
+
+/* ---------- phase 6: workflow ---------- */
+.text-link { color: #1f4fbf; text-decoration: underline; pointer-events: auto; }
+.timekeeper { position: absolute; right: 16px; bottom: 16px; z-index: 24; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); padding: 12px; display: grid; gap: 8px; justify-items: center; }
+.tk-time { font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.tk-time.done { color: var(--danger); }
+.timekeeper .btn { padding: 6px 12px; }
+.audio-panel { position: absolute; right: 16px; top: 72px; z-index: 26; width: 320px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 12px; display: grid; gap: 8px; }
+.audio-panel audio { width: 100%; }
+.rec-btn { justify-self: start; }
+.rec-list { display: grid; gap: 4px; max-height: 200px; overflow: auto; }
+.rec-item { display: grid; grid-template-columns: 30px 1fr auto 24px; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 8px; font-size: 13px; position: relative; }
+.rec-item.on { background: var(--accent-soft); }
+.rec-item .ep-del { position: static; }
+.rec-play { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg); font-size: 11px; }
+.icon-btn.recording { color: var(--danger); animation: pulse 1.2s infinite; }
+@keyframes pulse { 50% { opacity: 0.45; } }
+.card-img { max-width: 100%; max-height: 200px; display: block; margin: 0 auto 12px; border: 1px solid var(--line); border-radius: 8px; }
+.flashcard { width: 100%; min-height: 200px; display: grid; place-items: center; gap: 8px; padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); font-size: 20px; margin: 8px 0 14px; white-space: pre-wrap; }
+.flashcard img { max-width: 100%; max-height: 220px; }
+.flashcard.flipped { background: #fffbea; }
+.row.center { justify-content: center; margin-top: 6px; }
+.btn.link { border: 0; background: none; }
+.danger-text { color: var(--danger); }
+.study-done { text-align: center; display: grid; gap: 12px; justify-items: center; }
+.tab-strip { display: flex; gap: 2px; padding: 4px 8px 0; background: var(--bg); overflow-x: auto; }
+.doc-tab { display: flex; align-items: center; max-width: 220px; border-radius: 10px 10px 0 0; background: transparent; }
+.doc-tab.on { background: var(--surface); }
+.doc-tab-title { border: 0; background: none; display: flex; align-items: center; gap: 6px; padding: 7px 4px 7px 12px; font-size: 13px; font-weight: 600; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink); }
+.doc-tab-close { border: 0; background: none; color: var(--muted); padding: 4px 8px; font-size: 15px; }
+.doc-tab .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }

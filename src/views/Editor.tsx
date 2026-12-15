@@ -10,14 +10,16 @@ import {
 import { PAPER_COLORS, TEMPLATES } from '../lib/paper'
 import {
   PAGE_SIZES, PAGE_W, pageH, pageW, type ImageItem, type LinkItem, type OutlineEntry, type Notebook, type Page, type PaperColor, type PaperTemplate, type Point,
-  type Stroke, type TextBox, type Tool, type StickyNote, type TapeItem,
+  type Stroke, type TextBox, type Tool, type StickyNote, type TapeItem, type Flashcard,
 } from '../lib/types'
 import { PageView, type PageHandle } from './PageView'
 import { SelectionFrame, TextLayer } from './Overlays'
 import { DEFAULT_SETTINGS, PEN_COLORS, SIZES, Toolbar, type ToolSettings } from './Toolbar'
 import { Menu, Modal } from '../components/Modal'
 import { PaperPreview } from '../components/PaperPreview'
-import { IconBack, IconMinus, IconMore, IconPages, IconPlus, IconRedo, IconSearch, IconStylus, IconUndo, IconEye, IconPresent } from '../components/Icons'
+import { IconBack, IconMinus, IconMore, IconPages, IconPlus, IconRedo, IconSearch, IconStylus, IconUndo, IconEye, IconPresent, IconMic, IconTimer } from '../components/Icons'
+import { AudioPanel, CardEditor, Recorder, StudyDialog, TabStrip, TimeKeeper, readPosition, savePosition, type Playback } from './Widgets'
+import { renderPage } from '../lib/render'
 import { FindBar } from './FindBar'
 import {
   ElementsPanel, nearRuler, normalizeClip, saveElement, snapToRuler, StickyLayer, STICKY_COLORS, TapeLayer, Ruler, ZoomWindow,
@@ -214,6 +216,14 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const editorRef = useRef<HTMLDivElement>(null)
   const laser = useRef<{ pageId: string; pts: { x: number; y: number; t: number }[]; raf: number } | null>(null)
   const stickyBase = useRef(new Map<string, Page>())
+  const [timerOpen, setTimerOpen] = useState(false)
+  const [audioOpen, setAudioOpen] = useState(false)
+  const recorder = useRef<Recorder | null>(null)
+  const [recStart, setRecStart] = useState(0)
+  const [playback, setPlayback] = useState<Playback | null>(null)
+  const [seek, setSeek] = useState<{ id: string; at: number } | null>(null)
+  const [cardDraft, setCardDraft] = useState<Partial<Flashcard> | null>(null)
+  const [studyOpen, setStudyOpen] = useState(false)
 
   const scrollerRef = useRef<HTMLDivElement>(null)
   const stackRef = useRef<HTMLDivElement>(null)
@@ -460,7 +470,18 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     }
     if (startPageId && pages.some((p) => p.id === startPageId))
       requestAnimationFrame(() => handles.current.get(startPageId)?.el.scrollIntoView({ block: 'start', inline: 'center' }))
-  }, [zoom, pages, startPageId])
+    else {
+      // Reopen where this notebook was left.
+      const pos = readPosition(id)
+      if (pos && pages.some((p) => p.id === pos.pageId))
+        requestAnimationFrame(() => {
+          const el = handles.current.get(pos.pageId)?.el
+          const sc = scrollerRef.current
+          if (!el || !sc) return
+          sc.scrollTop += el.getBoundingClientRect().top - sc.getBoundingClientRect().top + pos.offset * el.getBoundingClientRect().height
+        })
+    }
+  }, [zoom, pages, startPageId, id])
   // When a search arrives with a target page, select the first match on it.
   const pendingHitPage = useRef(startPageId)
   useEffect(() => {
@@ -526,6 +547,12 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       if ((horizontalRef.current ? pr.left : pr.top) <= mid) best = i
     })
     setCurrentPage(best)
+    const p = pagesRef.current[best]
+    const h = p && handles.current.get(p.id)
+    if (h && nbRef.current) {
+      const pr = h.el.getBoundingClientRect()
+      savePosition(nbRef.current.id, p.id, (r.top - pr.top) / Math.max(1, pr.height))
+    }
   }, [])
   const horizontalRef = useRef(horizontal)
   horizontalRef.current = horizontal
@@ -703,6 +730,36 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     next.texts.add(t.id)
     setSelection(next)
   }
+
+  const startRecording = async () => {
+    try {
+      const r = new Recorder()
+      await r.start()
+      recorder.current = r
+      setRecStart(r.startedAt)
+    } catch {
+      flash('Microphone not available')
+    }
+  }
+  const stopRecording = async () => {
+    const r = recorder.current
+    recorder.current = null
+    setRecStart(0)
+    const rec = await r?.stop()
+    if (rec && nbRef.current) await saveNotebook({ ...nbRef.current, recordings: [...(nbRef.current.recordings ?? []), rec] })
+  }
+  useEffect(() => () => void recorder.current?.stop(), [])
+  const cardFromSelection = async () => {
+    const sel = selRef.current
+    const page = sel && getPage(sel.pageId)
+    const box = sel && page && selectionBox(page, sel)
+    if (!sel || !page || !box) return
+    const clip = normalizeClip(takeSelection(page, sel), box)
+    const s = Math.min(2, 600 / Math.max(box.w, 1))
+    const c = await renderPage({ ...page, id: 'card', w: box.w, h: box.h, pdf: undefined, bgFileId: undefined, links: [], tapes: [], stickies: [], ...clip }, s, { background: false })
+    setCardDraft({ frontImg: c.toDataURL('image/png') })
+  }
+  const saveCards = (cards: Flashcard[]) => nbRef.current && void saveNotebook({ ...nbRef.current, cards })
 
   const flash = (msg: string) => {
     setBusy(msg)
@@ -956,6 +1013,16 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       setSelection(null)
       return
     }
+    const [x0, y0] = toPage(pid, e.clientX, e.clientY)
+    if (audioOpen && nbRef.current?.recordings?.length) {
+      const page = getPage(pid)
+      const hit = page?.strokes.find((st) => st.t && hitsStroke(st, x0, y0, 6))
+      const rec = hit && nbRef.current.recordings.find((r) => hit.t! >= r.startedAt && hit.t! <= r.startedAt + r.duration)
+      if (hit && rec) {
+        setSeek({ id: rec.id, at: Math.max(0, hit.t! - rec.startedAt - 1500) })
+        return
+      }
+    }
     const rulerHit = !!ruler && (tool === 'pen' || tool === 'highlighter') && nearRuler(ruler, e.clientX, e.clientY)
     const [x, y] = rulerHit ? toPage(pid, ...snapToRuler(ruler!, e.clientX, e.clientY)) : toPage(pid, e.clientX, e.clientY)
 
@@ -1018,6 +1085,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       size: tool === 'highlighter' ? SIZES.highlighter[settings.sizeIdx.highlighter] : SIZES.pen[settings.sizeIdx.pen],
       pressure: hasPressure,
       points: [[x, y, hasPressure ? e.pressure : 0.5]],
+      t: Date.now(),
     }
     if (tool === 'pen' && settings.penType !== 'fountain') stroke.pen = settings.penType
     if (stroke.pen === 'pencil' && (e.tiltX || e.tiltY)) stroke.size *= 1 + Math.min(60, Math.hypot(e.tiltX, e.tiltY)) / 60
@@ -1350,6 +1418,17 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       if (clip) {
         e.preventDefault()
         pasteClip(clip)
+        return
+      }
+      // Pasted text (and web addresses) becomes a text box; links in it are clickable.
+      const text = e.clipboardData?.getData('text/plain')?.trim()
+      const c = text && viewCenter()
+      if (text && c) {
+        e.preventDefault()
+        const size = SIZES.text[settings.sizeIdx.text]
+        const w = Math.min(pageW(c.page) - 80, Math.max(240, Math.max(...text.split('\n').map((l) => l.length)) * size * 0.55))
+        const t: TextBox = { id: newId(), x: Math.max(40, c.x - w / 2), y: c.y - size, w, text, color: settings.textColor, size, font: settings.textFont }
+        commit({ ...c.page, texts: [...(c.page.texts ?? []), t] })
       }
     }
     window.addEventListener('keydown', onKey)
@@ -1583,6 +1662,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
 
   return (
     <div className={`editor ${presenting ? 'presenting' : ''} ${readOnly ? 'read-only' : ''}`} ref={editorRef}>
+      {!presenting && <TabStrip current={id} />}
       <header className="ed-header">
         <button className="icon-btn" aria-label="Back to library" onClick={() => go.library(nb?.folderId ?? null)}>
           <IconBack />
@@ -1630,6 +1710,17 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
           <IconStylus />
         </button>
         <button
+          className={`icon-btn ${audioOpen ? 'on' : ''} ${recStart ? 'recording' : ''}`}
+          aria-label={recStart ? 'Recording audio' : 'Audio recordings'}
+          title="Record audio while you write"
+          onClick={() => setAudioOpen((v) => !v)}
+        >
+          <IconMic />
+        </button>
+        <button className={`icon-btn ${timerOpen ? 'on' : ''}`} aria-label="Time keeper" title="Stopwatch and timer" onClick={() => setTimerOpen((v) => !v)}>
+          <IconTimer />
+        </button>
+        <button
           className={`icon-btn ${readOnly ? 'on' : ''}`}
           aria-label="Read-only mode"
           aria-pressed={readOnly}
@@ -1657,6 +1748,8 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                 { label: 'Insert PDF pages…', onSelect: () => pdfInput.current?.click() },
                 { label: 'Paper, size and template…', onSelect: () => setTemplateDialog(true) },
                 ...(readClip() ? [{ label: 'Paste', onSelect: () => pasteClip(readClip()!) }] : []),
+                { label: 'New flashcard…', onSelect: () => setCardDraft({}) },
+                ...(nb?.cards?.length ? [{ label: `Study flashcards (${nb.cards.length})`, onSelect: () => setStudyOpen(true) }] : []),
                 { label: 'Clear this page', onSelect: clearCurrentPage },
                 ...(cur && (cur.strokes.some((x) => x.locked) || cur.images?.some((x) => x.locked)) ? [{ label: 'Unlock objects on this page', onSelect: unlockAll }] : []),
                 { label: horizontal ? 'Scroll pages vertically' : 'Scroll pages horizontally', onSelect: () => setHorizontal((v) => !v) },
@@ -1773,7 +1866,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
             {zoom > 0 && (
               <div className="stack" ref={stackRef} style={horizontal ? { gap: PAGE_GAP * zoom } : { width: maxW * zoom, gap: PAGE_GAP * zoom }}>
                 {pages.map((p, i) => (
-                  <PageView key={p.id} page={p} zoom={zoom} index={i} register={register}>
+                  <PageView key={p.id} page={playback ? replayPage(p, playback) : p} zoom={zoom} index={i} register={register}>
                     {p.texts?.length ? (
                       <TextLayer
                         texts={p.texts}
@@ -1848,6 +1941,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                         onLink={addLinkFromSelection}
                         onLock={() => selectionAction('lock')}
                         onElement={() => selectionAction('element')}
+                        onCard={() => void cardFromSelection()}
                         onToText={selPage?.strokes.some((s) => selection.strokes.has(s.id) && s.tool === 'pen' && !s.shape) ? () => void convertToText() : undefined}
                       />
                     )}
@@ -1856,6 +1950,20 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
               </div>
             )}
           </div>
+          {timerOpen && <TimeKeeper onClose={() => setTimerOpen(false)} />}
+          {audioOpen && (
+            <AudioPanel
+              recordings={nb?.recordings ?? []}
+              recording={!!recStart}
+              recStart={recStart}
+              onRecord={() => void startRecording()}
+              onStop={() => void stopRecording()}
+              onDelete={(r) => nbRef.current && void saveNotebook({ ...nbRef.current, recordings: nbRef.current.recordings?.filter((x) => x.id !== r.id) })}
+              onPlayback={setPlayback}
+              seek={seek}
+              onClose={() => setAudioOpen(false)}
+            />
+          )}
           {ruler && <Ruler r={ruler} onChange={setRuler} onClose={() => setRuler(null)} />}
           {elementsOpen && <ElementsPanel onInsertClip={insertClipAtCenter} onInsertSticker={insertSticker} onClose={() => setElementsOpen(false)} />}
           {zoomBox && getPage(zoomBox.pageId) && !readOnly && !presenting && (
@@ -1866,7 +1974,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
               onBox={setZoomBox}
               makeStroke={(x, y, pressure, type) => {
                 const hp = type === 'pen' && pressure > 0
-                const st: Stroke = { id: newId(), tool: 'pen', color: settings.penColor, size: SIZES.pen[settings.sizeIdx.pen], pressure: hp, points: [[x, y, hp ? pressure : 0.5]] }
+                const st: Stroke = { id: newId(), tool: 'pen', color: settings.penColor, size: SIZES.pen[settings.sizeIdx.pen], pressure: hp, points: [[x, y, hp ? pressure : 0.5]], t: Date.now() }
                 if (settings.penType !== 'fountain') st.pen = settings.penType
                 return st
               }}
@@ -1928,6 +2036,25 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         pickNotebook.onPick(n)
       }} />}
       {prompt && <PromptDialog {...prompt} onClose={() => setPrompt(null)} />}
+      {cardDraft && (
+        <CardEditor
+          initial={cardDraft}
+          onClose={() => setCardDraft(null)}
+          onSave={(c) => {
+            setCardDraft(null)
+            saveCards([...(nbRef.current?.cards ?? []), c])
+            flash('Flashcard added')
+          }}
+        />
+      )}
+      {studyOpen && nb?.cards && (
+        <StudyDialog
+          cards={nb.cards}
+          onUpdate={saveCards}
+          onDelete={(cid) => saveCards((nbRef.current?.cards ?? []).filter((c) => c.id !== cid))}
+          onClose={() => setStudyOpen(false)}
+        />
+      )}
       {langDialog && (
         <LanguageDialog
           value={ocrLang}
@@ -2059,10 +2186,12 @@ function PaperDialog(props: {
   const [size, setSize] = useState(initialSize)
   const [landscape, setLandscape] = useState(pw > ph)
   const [file, setFile] = useState<File | null>(null)
+  const [spacing, setSpacing] = useState(p.paperOpts?.spacing ?? (t === 'lined' || t === 'cornell' ? 32 : 24))
+  const [lineColor, setLineColor] = useState(p.paperOpts?.lineColor ?? '')
   const patch = (): Partial<Page> => {
     const s = PAGE_SIZES.find((x) => x.id === size)!
     const [w, h] = landscape === s.w > s.h || s.w === s.h ? [s.w, s.h] : [s.h, s.w]
-    return { template: t, paperColor: c, w, h, bgFileId: undefined }
+    return { template: t, paperColor: c, w, h, bgFileId: undefined, paperOpts: { spacing, lineColor: lineColor || undefined } }
   }
   return (
     <Modal
@@ -2102,6 +2231,17 @@ function PaperDialog(props: {
           ))}
         </div>
       </div>
+      {t !== 'blank' && !file && (
+        <div className="field">
+          <span>Line spacing and colour</span>
+          <div className="row">
+            <input type="range" min={14} max={60} step={2} value={spacing} aria-label="Line spacing" onChange={(e) => setSpacing(+e.target.value)} />
+            <span className="muted">{spacing}px</span>
+            <input type="color" aria-label="Line colour" value={lineColor || PAPER_COLORS[c].line} onChange={(e) => setLineColor(e.target.value)} />
+            {lineColor && <button className="btn" onClick={() => setLineColor('')}>Default</button>}
+          </div>
+        </div>
+      )}
       <div className="field">
         <span>Page size{p.pdf ? ' (PDF pages keep their own size)' : ''}</span>
         <div className="row">
@@ -2127,4 +2267,17 @@ function tapeRect(a: [number, number], b: [number, number]) {
   const w = Math.abs(a[0] - b[0])
   const h = Math.abs(a[1] - b[1])
   return h < 26 ? { x, y: (a[1] + b[1]) / 2 - 14, w, h: 28 } : { x, y, w: Math.max(w, 28), h }
+}
+
+/** Hides ink written after the audio's current moment, so the page replays with the recording. */
+const replayCache = new WeakMap<Page, { at: number; page: Page }>()
+function replayPage(p: Page, pb: Playback): Page {
+  const end = pb.rec.startedAt + pb.rec.duration
+  const at = Math.round(pb.at / 250) * 250
+  const hit = replayCache.get(p)
+  if (hit && hit.at === at) return hit.page
+  const strokes = p.strokes.filter((s) => !s.t || s.t < pb.rec.startedAt || s.t > end || s.t <= at)
+  const page = strokes.length === p.strokes.length ? p : { ...p, strokes }
+  replayCache.set(p, { at, page })
+  return page
 }

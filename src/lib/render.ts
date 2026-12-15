@@ -4,11 +4,17 @@ import { drawPaper } from './paper'
 import { renderPdfPage } from './pdf'
 import { pageH, pageW, type Page, type StickyNote, type TextBox } from './types'
 
-export const FONT_CSS: Record<TextBox['font'], string> = {
+export const FONT_CSS: Record<'sans' | 'serif' | 'mono' | 'hand', string> = {
   sans: 'ui-rounded, system-ui, -apple-system, "Segoe UI", sans-serif',
   serif: 'Georgia, "Times New Roman", serif',
   mono: 'ui-monospace, Menlo, Consolas, monospace',
   hand: '"Bradley Hand", "Segoe Print", "Comic Sans MS", cursive',
+}
+
+/** CSS font-family for a text box font, including fonts the user added. */
+export function fontCss(f: TextBox['font']) {
+  if (f.startsWith('custom:')) return `"gn-${f.slice(7)}", ${FONT_CSS.sans}`
+  return FONT_CSS[f as keyof typeof FONT_CSS] ?? FONT_CSS.sans
 }
 
 const bgImages = new Map<string, Promise<HTMLImageElement | null>>()
@@ -45,7 +51,7 @@ export function drawBackground(ctx: CanvasRenderingContext2D, page: Page, bg: Ca
     ctx.fillStyle = '#fff'
     ctx.fillRect(0, 0, w, h)
     if (bg) ctx.drawImage(bg, 0, 0, w, h)
-  } else drawPaper(ctx, page.template, page.paperColor, w, h)
+  } else drawPaper(ctx, page.template, page.paperColor, w, h, page.paperOpts)
 }
 
 export function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number) {
@@ -68,7 +74,7 @@ export function drawTexts(ctx: CanvasRenderingContext2D, texts: TextBox[]) {
   for (const t of texts) {
     ctx.save()
     ctx.fillStyle = t.color
-    ctx.font = `${t.size}px ${FONT_CSS[t.font]}`
+    ctx.font = `${t.size}px ${fontCss(t.font)}`
     ctx.textBaseline = 'top'
     const lh = t.size * 1.35
     wrapText(ctx, t.text, t.w - 8).forEach((line, i) => ctx.fillText(line, t.x + 5, t.y + 3 + (lh - t.size) / 2 + i * lh))

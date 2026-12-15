@@ -9,6 +9,7 @@ import { IconBolt, IconFolder, IconGrid, IconList, IconLock, IconMore, IconPlus,
 import { checkLock, makeLock, markUnlocked } from '../lib/lock'
 import { PasswordDialog } from '../components/PasswordDialog'
 import { download } from '../lib/export'
+import { createPlanner } from '../lib/planner'
 import { searchAll, type NotebookResult } from '../lib/search'
 import { getOcrLang, setOcrLang } from '../lib/ocr'
 import { FIND_KEY, LanguageDialog } from './Editor'
@@ -211,6 +212,18 @@ export function Library({ folderId }: { folderId: string | null }) {
               items={[
                 { label: 'Notebook', onSelect: () => setDialog({ kind: 'newNotebook' }) },
                 { label: 'Folder', onSelect: () => setDialog({ kind: 'newFolder' }) },
+                {
+                  label: `Planner for ${new Date().getFullYear() + (new Date().getMonth() >= 10 ? 1 : 0)}`,
+                  onSelect: async () => {
+                    setBusy('Building planner…')
+                    try {
+                      const nb = await createPlanner(new Date().getFullYear() + (new Date().getMonth() >= 10 ? 1 : 0), folderId)
+                      go.notebook(nb.id)
+                    } finally {
+                      setBusy(null)
+                    }
+                  },
+                },
                 { label: 'Import PDF…', onSelect: () => pick('pdf') },
                 { label: 'Import images…', onSelect: () => pick('images') },
                 { label: 'Back up everything', onSelect: backup },
