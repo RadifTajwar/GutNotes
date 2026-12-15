@@ -63,6 +63,23 @@ export interface Page {
   pdf?: { fileId: string; index: number }
   /** A custom template image (stored file) shown instead of the paper pattern. */
   bgFileId?: string
+  /** Recognised handwriting and text in images, for search. */
+  ocr?: OcrResult
+}
+
+export interface TextLine {
+  t: string
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface OcrResult {
+  /** Fingerprint of the content that was recognised, to know when to redo it. */
+  key: string
+  lang: string
+  lines: TextLine[]
 }
 
 export interface LinkItem {

@@ -17,7 +17,10 @@ import { SelectionFrame, TextLayer } from './Overlays'
 import { DEFAULT_SETTINGS, PEN_COLORS, SIZES, Toolbar, type ToolSettings } from './Toolbar'
 import { Menu, Modal } from '../components/Modal'
 import { PaperPreview } from '../components/PaperPreview'
-import { IconBack, IconMinus, IconMore, IconPages, IconPlus, IconRedo, IconStylus, IconUndo } from '../components/Icons'
+import { IconBack, IconMinus, IconMore, IconPages, IconPlus, IconRedo, IconSearch, IconStylus, IconUndo } from '../components/Icons'
+import { FindBar } from './FindBar'
+import { searchPage, type Hit } from '../lib/search'
+import { getOcrLang, needsOcr, ocrKey, OCR_LANGUAGES, recognizePage, recognizeStrokes, setOcrLang } from '../lib/ocr'
 import { Sidebar, type PageAction } from './Sidebar'
 import { download, exportPdf, pageToPng, printPages, safeName } from '../lib/export'
 import { copyPagesTo, pdfToPages } from '../lib/importers'
@@ -158,7 +161,12 @@ async function fileToImage(file: File): Promise<{ src: string; w: number; h: num
   }
 }
 
-export function Editor({ id }: { id: string }) {
+/** Set by library search so the editor opens with find showing this query. */
+export const FIND_KEY = 'gutnotes.find'
+
+type FindHit = Hit & { pageIndex: number }
+
+export function Editor({ id, pageId: startPageId }: { id: string; pageId?: string }) {
   const [nb, setNb] = useState<Notebook | null>(null)
   const [pages, setPages] = useState<Page[]>([])
   const [missing, setMissing] = useState(false)
@@ -179,6 +187,14 @@ export function Editor({ id }: { id: string }) {
   const pdfInput = useRef<HTMLInputElement>(null)
   const [selection, setSelection] = useState<Selection | null>(null)
   const [editingText, setEditingText] = useState<{ pageId: string; id: string; before: Page } | null>(null)
+  const [findOpen, setFindOpen] = useState(false)
+  const [findQuery, setFindQuery] = useState('')
+  const [findHits, setFindHits] = useState<FindHit[]>([])
+  const [findIndex, setFindIndex] = useState(0)
+  const [searching, setSearching] = useState(false)
+  const [indexing, setIndexing] = useState(0)
+  const [ocrLang, setOcrLangState] = useState(getOcrLang)
+  const [langDialog, setLangDialog] = useState(false)
 
   const scrollerRef = useRef<HTMLDivElement>(null)
   const stackRef = useRef<HTMLDivElement>(null)
@@ -322,6 +338,121 @@ export function Editor({ id }: { id: string }) {
     setSelection(null)
     setHistoryTick((t) => t + 1)
   }, [putPage])
+
+  // ---------- handwriting recognition (background) ----------
+  // Results are cached by content so undo/redo doesn't read a page twice.
+  const ocrCache = useRef(new Map<string, NonNullable<Page['ocr']>>())
+  const ocrRunning = useRef(false)
+  useEffect(() => {
+    if (ocrLang === 'off' || !nb) return
+    const timer = window.setTimeout(async () => {
+      if (ocrRunning.current) return
+      ocrRunning.current = true
+      try {
+        for (;;) {
+          const todo = pagesRef.current.filter((p) => needsOcr(p, ocrLang))
+          setIndexing(todo.length)
+          const page = todo[0]
+          if (!page) break
+          let res = ocrCache.current.get(`${ocrLang}:${ocrKey(page)}`)
+          if (!res) {
+            try {
+              res = await recognizePage(page, ocrLang)
+            } catch (err) {
+              console.warn('Handwriting recognition failed', err)
+              break
+            }
+            ocrCache.current.set(`${res.lang}:${res.key}`, res)
+          }
+          const latest = pagesRef.current.find((p) => p.id === page.id)
+          if (!latest) continue
+          if (needsOcr({ ...latest, ocr: res }, ocrLang)) continue // changed while reading; go again
+          const next = { ...latest, ocr: res }
+          putPage(next, false)
+          await store.putPages([next])
+        }
+      } finally {
+        ocrRunning.current = false
+        setIndexing(0)
+      }
+    }, 2500)
+    return () => window.clearTimeout(timer)
+  }, [pages, ocrLang, nb, putPage])
+
+  // ---------- find in notebook ----------
+  useEffect(() => {
+    if (!findOpen) return
+    const q = findQuery.trim()
+    if (!q) {
+      setFindHits([])
+      return
+    }
+    let cancelled = false
+    setSearching(true)
+    const timer = window.setTimeout(async () => {
+      const out: FindHit[] = []
+      const list = pagesRef.current
+      for (let i = 0; i < list.length; i++) {
+        for (const h of await searchPage(list[i], q)) out.push({ ...h, pageIndex: i })
+        if (cancelled) return
+      }
+      out.sort((a, b) => a.pageIndex - b.pageIndex || a.box.y - b.box.y || a.box.x - b.box.x)
+      setFindHits(out)
+      setFindIndex((i) => Math.min(i, Math.max(0, out.length - 1)))
+      setSearching(false)
+    }, 200)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [findOpen, findQuery, pages])
+
+  const showHit = (h: FindHit | undefined) => {
+    if (!h) return
+    const el = handles.current.get(h.pageId)?.el
+    const scroller = scrollerRef.current
+    if (!el || !scroller) return
+    const z = currentZoom.current
+    const pr = el.getBoundingClientRect()
+    const sr = scroller.getBoundingClientRect()
+    scroller.scrollTo({
+      left: scroller.scrollLeft + pr.left - sr.left + h.box.x * z - scroller.clientWidth / 2,
+      top: scroller.scrollTop + pr.top - sr.top + h.box.y * z - scroller.clientHeight / 3,
+      behavior: 'smooth',
+    })
+  }
+  const stepFind = (dir: 1 | -1) => {
+    if (!findHits.length) return
+    const i = (findIndex + dir + findHits.length) % findHits.length
+    setFindIndex(i)
+    showHit(findHits[i])
+  }
+
+  // Opening from a library search result: jump to the page and show the query.
+  const startedAt = useRef(false)
+  useEffect(() => {
+    if (startedAt.current || !zoom || !pages.length) return
+    startedAt.current = true
+    const q = sessionStorage.getItem(FIND_KEY)
+    sessionStorage.removeItem(FIND_KEY)
+    if (q) {
+      setFindQuery(q)
+      setFindOpen(true)
+    }
+    if (startPageId && pages.some((p) => p.id === startPageId))
+      requestAnimationFrame(() => handles.current.get(startPageId)?.el.scrollIntoView({ block: 'start', inline: 'center' }))
+  }, [zoom, pages, startPageId])
+  // When a search arrives with a target page, select the first match on it.
+  const pendingHitPage = useRef(startPageId)
+  useEffect(() => {
+    if (!pendingHitPage.current || !findHits.length) return
+    const i = findHits.findIndex((h) => h.pageId === pendingHitPage.current)
+    pendingHitPage.current = undefined
+    if (i >= 0) {
+      setFindIndex(i)
+      showHit(findHits[i])
+    }
+  }, [findHits])
 
   // ---------- zoom with an anchor point that stays put on screen ----------
   const zoomTo = useCallback((next: number, screenX?: number, screenY?: number) => {
@@ -492,6 +623,46 @@ export function Editor({ id }: { id: string }) {
       const order = <T,>(x: T[] | undefined, y: T[]) => (a === 'front' ? [...(x ?? []), ...y] : [...y, ...(x ?? [])])
       commit({ ...rest, strokes: order(rest.strokes, clip.strokes), texts: order(rest.texts, clip.texts), images: order(rest.images, clip.images) })
     }
+  }
+
+  const convertToText = async () => {
+    const sel = selRef.current
+    const page = sel && getPage(sel.pageId)
+    if (!sel || !page) return
+    const ink = page.strokes.filter((s) => sel.strokes.has(s.id) && s.tool === 'pen' && !s.shape)
+    if (!ink.length) return
+    setBusy('Reading handwriting…')
+    let res
+    try {
+      res = await recognizeStrokes(ink)
+    } catch (err) {
+      console.warn(err)
+    }
+    if (!res?.lines.length) {
+      setBusy("Couldn't read that handwriting")
+      window.setTimeout(() => setBusy(null), 2000)
+      return
+    }
+    setBusy(null)
+    const latest = getPage(page.id)
+    if (!latest) return
+    const hs = res.lines.map((l) => l.h).sort((a, b) => a - b)
+    const size = Math.round(Math.min(64, Math.max(12, hs[hs.length >> 1] * 0.8)))
+    const t: TextBox = {
+      id: newId(),
+      x: res.box.x,
+      y: res.box.y,
+      w: Math.max(res.box.w, 80),
+      text: res.lines.map((l) => l.t).join('\n'),
+      color: ink[0].color,
+      size,
+      font: 'sans',
+    }
+    const gone = new Set(ink.map((s) => s.id))
+    commit({ ...latest, strokes: latest.strokes.filter((s) => !gone.has(s.id)), texts: [...(latest.texts ?? []), t] })
+    const next = emptySel(page.id)
+    next.texts.add(t.id)
+    setSelection(next)
   }
 
   const recolorSelection = (color: string) => {
@@ -906,7 +1077,10 @@ export function Editor({ id }: { id: string }) {
       if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) return
       const mod = e.metaKey || e.ctrlKey
       const k = e.key.toLowerCase()
-      if (mod && k === 'z') {
+      if (mod && k === 'f') {
+        e.preventDefault()
+        setFindOpen(true)
+      } else if (mod && k === 'z') {
         e.preventDefault()
         if (e.shiftKey) redo()
         else undo()
@@ -1225,6 +1399,9 @@ export function Editor({ id }: { id: string }) {
         >
           <IconStylus />
         </button>
+        <button className={`icon-btn ${findOpen ? 'on' : ''}`} aria-label="Find in notebook" title="Find (Ctrl/Cmd+F)" onClick={() => setFindOpen((v) => !v)}>
+          <IconSearch />
+        </button>
         <span className="page-count">{pages.length ? `${currentPage + 1} / ${pages.length}` : ''}</span>
         <div className="new-wrap">
           <button className="icon-btn" aria-label="More" onClick={() => setPagesMenu((v) => !v)}>
@@ -1240,6 +1417,10 @@ export function Editor({ id }: { id: string }) {
                 ...(readClip() ? [{ label: 'Paste', onSelect: () => pasteClip(readClip()!) }] : []),
                 { label: 'Clear this page', onSelect: clearCurrentPage },
                 { label: horizontal ? 'Scroll pages vertically' : 'Scroll pages horizontally', onSelect: () => setHorizontal((v) => !v) },
+                {
+                  label: `Handwriting recognition: ${OCR_LANGUAGES.find((l) => l.id === ocrLang)?.label ?? ocrLang}…`,
+                  onSelect: () => setLangDialog(true),
+                },
                 { label: 'Export as PDF', onSelect: () => void runExport('pdf') },
                 { label: 'Save this page as image', onSelect: () => void runExport('image') },
                 { label: 'Print…', onSelect: () => void runExport('print') },
@@ -1261,6 +1442,21 @@ export function Editor({ id }: { id: string }) {
         />
       </header>
 
+      {findOpen && (
+        <FindBar
+          query={findQuery}
+          hits={findHits}
+          index={findIndex}
+          searching={searching}
+          indexing={indexing}
+          onQuery={(q) => {
+            setFindQuery(q)
+            setFindIndex(0)
+          }}
+          onStep={stepFind}
+          onClose={() => setFindOpen(false)}
+        />
+      )}
       <div className="ed-body">
         {sidebar && (
           <Sidebar
@@ -1330,6 +1526,16 @@ export function Editor({ id }: { id: string }) {
                         }}
                       />
                     ))}
+                    {findOpen &&
+                      findHits.map((h, hi) =>
+                        h.pageId === p.id ? (
+                          <div
+                            key={hi}
+                            className={`find-hit ${hi === findIndex ? 'cur' : ''}`}
+                            style={{ left: h.box.x * zoom - 2, top: h.box.y * zoom - 2, width: h.box.w * zoom + 4, height: h.box.h * zoom + 4 }}
+                          />
+                        ) : null,
+                      )}
                     {selBox && selection?.pageId === p.id && (
                       <SelectionFrame
                         box={selBox}
@@ -1338,6 +1544,7 @@ export function Editor({ id }: { id: string }) {
                         onColor={recolorSelection}
                         onAction={selectionAction}
                         onLink={addLinkFromSelection}
+                        onToText={selPage?.strokes.some((s) => selection.strokes.has(s.id) && s.tool === 'pen' && !s.shape) ? () => void convertToText() : undefined}
                       />
                     )}
                   </PageView>
@@ -1396,8 +1603,54 @@ export function Editor({ id }: { id: string }) {
         pickNotebook.onPick(n)
       }} />}
       {prompt && <PromptDialog {...prompt} onClose={() => setPrompt(null)} />}
+      {langDialog && (
+        <LanguageDialog
+          value={ocrLang}
+          onClose={() => setLangDialog(false)}
+          onPick={(l) => {
+            setLangDialog(false)
+            setOcrLang(l)
+            setOcrLangState(l)
+          }}
+        />
+      )}
       {busy && <div className="toast">{busy}</div>}
     </div>
+  )
+}
+
+/** Picks the language used to read handwriting for search and "To text". */
+export function LanguageDialog(props: { value: string; onPick: (l: string) => void; onClose: () => void }) {
+  const [v, setV] = useState(props.value)
+  return (
+    <Modal
+      title="Handwriting recognition"
+      onClose={props.onClose}
+      footer={
+        <>
+          <button className="btn" onClick={props.onClose}>
+            Cancel
+          </button>
+          <button className="btn primary" onClick={() => props.onPick(v)}>
+            Save
+          </button>
+        </>
+      }
+    >
+      <p className="muted">
+        GutNotes reads your handwriting on this device so you can search it. English works offline; other languages download once (a few MB) the first time they're used.
+      </p>
+      <label className="field">
+        <span>Language</span>
+        <select className="text-input" value={v} onChange={(e) => setV(e.target.value)}>
+          {OCR_LANGUAGES.map((l) => (
+            <option key={l.id} value={l.id}>
+              {l.id === 'off' ? 'Off (don\'t read handwriting)' : l.label}
+            </option>
+          ))}
+        </select>
+      </label>
+    </Modal>
   )
 }
 
