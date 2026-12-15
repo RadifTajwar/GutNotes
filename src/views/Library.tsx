@@ -5,6 +5,8 @@ import type { Folder, Notebook, PaperColor, PaperTemplate } from '../lib/types'
 import { PAPER_COLORS, TEMPLATES } from '../lib/paper'
 import { Menu, Modal } from '../components/Modal'
 import { PaperPreview } from '../components/PaperPreview'
+import { AccountMenu } from '../components/AccountMenu'
+import { useAuth } from '../lib/auth'
 import { IconFolder, IconMore, IconPlus, IconSearch, Logo } from '../components/Icons'
 
 export const COVERS = ['#1f6f62', '#2f4b7c', '#b4543a', '#d9a441', '#6b4f8a', '#3d7d3a', '#c45a7a', '#4a4f57']
@@ -40,6 +42,7 @@ export function Library({ folderId }: { folderId: string | null }) {
   const [dialog, setDialog] = useState<Dialog>(null)
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const [newMenu, setNewMenu] = useState(false)
+  const auth = useAuth()
 
   const folderById = useMemo(() => new Map(folders.map((f) => [f.id, f])), [folders])
   const current = folderId ? folderById.get(folderId) ?? null : null
@@ -83,6 +86,7 @@ export function Library({ folderId }: { folderId: string | null }) {
             />
           )}
         </div>
+        {auth.status === 'signedIn' && <AccountMenu user={auth.user} />}
       </header>
 
       <nav className="crumbs">

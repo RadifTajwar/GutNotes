@@ -22,6 +22,8 @@ export interface Page {
   template: PaperTemplate
   paperColor: PaperColor
   strokes: Stroke[]
+  /** Ids of strokes erased from this page, kept so sync doesn't bring them back. */
+  removedStrokeIds?: string[]
 }
 
 export interface Notebook {

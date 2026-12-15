@@ -4,4 +4,8 @@ import { defineConfig } from 'vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  server: {
+    // In development the API runs separately (npm run dev:api); on Vercel it's on the same domain.
+    proxy: { '/api': 'http://localhost:8787' },
+  },
 })
