@@ -31,11 +31,28 @@ export async function saveFile(data: Blob, name: string, id = newId()) {
   return f
 }
 
+type RemoteFetch = (id: string) => Promise<{ blob: Blob; name: string } | null>
+const remotes: RemoteFetch[] = []
+/** Where to download a file that isn't on this device yet (the cloud, a share link). */
+export function addRemoteFiles(fn: RemoteFetch) {
+  remotes.push(fn)
+  return () => void remotes.splice(remotes.indexOf(fn), 1)
+}
+
 const cache = new Map<string, Promise<StoredFile | undefined>>()
 export function getFile(id: string) {
   let p = cache.get(id)
   if (!p) {
-    p = fdb().then((d) => d.get('files', id))
+    p = fdb().then(async (d) => {
+      const local = await d.get('files', id)
+      if (local) return local
+      for (const r of [...remotes].reverse()) {
+        const got = await r(id).catch(() => null)
+        if (got) return saveFile(got.blob, got.name, id)
+      }
+      cache.delete(id) // try again later, e.g. once back online
+      return undefined
+    })
     cache.set(id, p)
   }
   return p

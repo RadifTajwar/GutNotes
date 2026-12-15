@@ -1,0 +1,11 @@
+name = "gutnotes-email-in"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "gutnotes"          # the same bucket as R2_BUCKET
+
+[vars]
+APP_ORIGIN = "https://your-app.vercel.app"
+# INBOUND_SECRET is set with: npx wrangler secret put INBOUND_SECRET

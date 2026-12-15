@@ -17,7 +17,11 @@ import { SelectionFrame, TextLayer } from './Overlays'
 import { DEFAULT_SETTINGS, PEN_COLORS, SIZES, Toolbar, type ToolSettings } from './Toolbar'
 import { Menu, Modal } from '../components/Modal'
 import { PaperPreview } from '../components/PaperPreview'
-import { IconBack, IconMinus, IconMore, IconPages, IconPlus, IconRedo, IconSearch, IconStylus, IconUndo, IconEye, IconPresent, IconMic, IconTimer } from '../components/Icons'
+import { IconBack, IconMinus, IconMore, IconPages, IconPlus, IconRedo, IconSearch, IconStylus, IconUndo, IconEye, IconPresent, IconMic, IconTimer, IconShare, IconComment } from '../components/Icons'
+import { dropboxEnabled, googleDriveEnabled, saveToDropbox, saveToGoogleDrive } from '../lib/clouddrive'
+import { CommentPins, CommentPrompt, CommentsPanel, LiveCursors, LivePeers, ShareDialog, useComments } from './Sharing'
+import { useLive } from '../lib/live'
+import { onPushed, syncNow } from '../lib/sync'
 import { AudioPanel, CardEditor, Recorder, StudyDialog, TabStrip, TimeKeeper, readPosition, savePosition, type Playback } from './Widgets'
 import { renderPage } from '../lib/render'
 import { nextTheme, themeLabel } from '../lib/theme'
@@ -199,6 +203,31 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const [selection, setSelection] = useState<Selection | null>(null)
   const [editingText, setEditingText] = useState<{ pageId: string; id: string; before: Page } | null>(null)
   const [findOpen, setFindOpen] = useState(false)
+  const [shareOpen, setShareOpen] = useState(false)
+  const [commentsOpen, setCommentsOpen] = useState(false)
+  const [placingComment, setPlacingComment] = useState(false)
+  const [activeComment, setActiveComment] = useState<string | null>(null)
+  const [commentDraft, setCommentDraft] = useState<{ pageId: string; x: number; y: number } | null>(null)
+  const comments = useComments(nb?.id)
+  const openComments = comments.comments.filter((c) => !c.parentId && !c.resolved).length
+  const live = useLive(nb?.id, undefined, {
+    onInk: (pid, st) => {
+      const page = pagesRef.current.find((p) => p.id === pid)
+      const stroke = st as Stroke
+      if (!page || !stroke?.id || page.strokes.some((x) => x.id === stroke.id)) return
+      pagesRef.current = pagesRef.current.map((p) => (p.id === pid ? { ...p, strokes: [...p.strokes, stroke] } : p))
+      setPages(pagesRef.current)
+    },
+    onErase: (pid, ids) => {
+      const gone = new Set(ids)
+      pagesRef.current = pagesRef.current.map((p) => (p.id === pid ? { ...p, strokes: p.strokes.filter((x) => !gone.has(x.id)) } : p))
+      setPages(pagesRef.current)
+    },
+    onChanged: () => void syncNow(),
+  })
+  const liveRef = useRef(live)
+  liveRef.current = live
+  useEffect(() => onPushed(() => liveRef.current.sendChanged()), [])
   const [findQuery, setFindQuery] = useState('')
   const [findHits, setFindHits] = useState<FindHit[]>([])
   const [findIndex, setFindIndex] = useState(0)
@@ -325,9 +354,52 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   // ---------- page state and history ----------
   const getPage = (pid: string) => pagesRef.current.find((p) => p.id === pid)
 
+  // Changes synced from other devices or collaborators show up while the notebook is open.
+  // Pages with unsaved local edits are left alone; their merge happens on the next sync.
+  useEffect(
+    () =>
+      store.onRemoteChange(async (items) => {
+        const nbNow = nbRef.current
+        if (!nbNow) return
+        const nbItem = items.find((i) => i.kind === 'notebook' && i.id === nbNow.id)
+        if (nbItem?.deleted) return go.library(nbNow.folderId)
+        const touched = items.filter((i) => i.kind === 'page' && pagesRef.current.some((p) => p.id === i.id) && !dirty.current.has(i.id))
+        if (nbItem && !dirty.current.size) {
+          const fresh = await store.getNotebook(nbNow.id)
+          if (!fresh) return
+          nbRef.current = fresh
+          setNb(fresh)
+          if (fresh.pageIds.join() !== pagesRef.current.map((p) => p.id).join()) {
+            pagesRef.current = await store.getPages(fresh)
+            setPages(pagesRef.current)
+            return
+          }
+        }
+        if (!touched.length) return
+        const fresh = new Map<string, Page>()
+        for (const t of touched) {
+          const pg = await store.getPage(t.id)
+          if (pg && !dirty.current.has(t.id)) fresh.set(t.id, pg)
+        }
+        if (!fresh.size) return
+        pagesRef.current = pagesRef.current.map((p) => fresh.get(p.id) ?? p)
+        setPages(pagesRef.current)
+      }),
+    [],
+  )
+
   /** Replaces a page in state. `save` marks it for saving. */
   const putPage = useCallback(
     (next: Page, save = true) => {
+      const prev = pagesRef.current.find((p) => p.id === next.id)
+      if (save && prev && prev.strokes !== next.strokes && liveRef.current.connected) {
+        // Show collaborators new ink and erasing right away; saving goes through sync.
+        const before = new Set(prev.strokes.map((x) => x.id))
+        const after = new Set(next.strokes.map((x) => x.id))
+        for (const st of next.strokes) if (!before.has(st.id)) liveRef.current.sendInk(next.id, st)
+        const erased = prev.strokes.filter((x) => !after.has(x.id)).map((x) => x.id)
+        if (erased.length) liveRef.current.sendErase(next.id, erased)
+      }
       pagesRef.current = pagesRef.current.map((p) => (p.id === next.id ? next : p))
       setPages(pagesRef.current)
       if (save) markDirty(next.id)
@@ -1640,6 +1712,21 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     }
   }
 
+  const saveToCloud = async (where: 'google' | 'dropbox') => {
+    await flush()
+    const title = nbRef.current?.title ?? 'Notebook'
+    setBusy(where === 'google' ? 'Saving to Google Drive…' : 'Saving to Dropbox…')
+    try {
+      const pdf = await exportPdf(title, pagesRef.current)
+      if (where === 'google') await saveToGoogleDrive(pdf, `${safeName(title)}.pdf`)
+      else await saveToDropbox(pdf, `${safeName(title)}.pdf`)
+      flash(where === 'google' ? 'Saved to Google Drive' : 'Saved to Dropbox')
+    } catch (e) {
+      flash((e as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
   const runExport = async (kind: 'pdf' | 'print' | 'image') => {
     await flush()
     const title = nbRef.current?.title ?? 'Notebook'
@@ -1789,9 +1876,22 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         <button className="icon-btn" aria-label="Present" title="Present full screen with a laser pointer" onClick={() => void togglePresent()}>
           <IconPresent />
         </button>
+        <button className="icon-btn" aria-label="Share" title="Share a view link" onClick={() => setShareOpen(true)}>
+          <IconShare />
+        </button>
+        <button
+          className={`icon-btn ${commentsOpen ? 'on' : ''}`}
+          aria-label="Comments"
+          title="Comments"
+          onClick={() => (setCommentsOpen((v) => !v), setPlacingComment(false))}
+        >
+          <IconComment />
+          {openComments > 0 && <span className="badge">{openComments}</span>}
+        </button>
         <button className={`icon-btn ${findOpen ? 'on' : ''}`} aria-label="Find in notebook" title="Find (Ctrl/Cmd+F)" onClick={() => setFindOpen((v) => !v)}>
           <IconSearch />
         </button>
+        <LivePeers live={live} />
         <span className="page-count">{pages.length ? `${currentPage + 1} / ${pages.length}` : ''}</span>
         <div className="new-wrap">
           <button className="icon-btn" aria-label="More" onClick={() => setPagesMenu((v) => !v)}>
@@ -1817,6 +1917,8 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                 { label: themeLabel(), onSelect: nextTheme },
                 { label: 'Keyboard shortcuts (?)', onSelect: () => setHelpOpen(true) },
                 { label: 'Export as PDF', onSelect: () => void runExport('pdf') },
+                ...(googleDriveEnabled ? [{ label: 'Save PDF to Google Drive', onSelect: () => void saveToCloud('google') }] : []),
+                ...(dropboxEnabled ? [{ label: 'Save PDF to Dropbox', onSelect: () => void saveToCloud('dropbox') }] : []),
                 { label: 'Save this page as image', onSelect: () => void runExport('image') },
                 { label: 'Print…', onSelect: () => void runExport('print') },
                 ...(pages.length > 1 ? [{ label: 'Delete this page', danger: true, onSelect: () => setConfirmDelete(currentPage) }] : []),
@@ -1926,6 +2028,14 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
             onDragOver={(e) => e.preventDefault()}
             onDrop={onDrop}
             onScroll={updateCurrentPage}
+            onPointerMoveCapture={(e) => {
+              if (!live.connected || e.pointerType === 'touch') return
+              for (const [pid, hd] of handles.current) {
+                const r = hd.el.getBoundingClientRect()
+                if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom)
+                  return live.sendCursor(pid, (e.clientX - r.left) / zoom, (e.clientY - r.top) / zoom)
+              }
+            }}
           >
             {zoom > 0 && (
               <div className="stack" ref={stackRef} style={horizontal ? { gap: PAGE_GAP * zoom } : { width: maxW * zoom, gap: PAGE_GAP * zoom }}>
@@ -1995,6 +2105,21 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                           />
                         ) : null,
                       )}
+                    <LiveCursors pageId={p.id} live={live} zoom={zoom} />
+                    {(commentsOpen || placingComment) && (
+                      <CommentPins
+                        pageId={p.id}
+                        comments={comments.comments}
+                        zoom={zoom}
+                        placing={placingComment}
+                        active={activeComment}
+                        onOpen={(cid) => (setActiveComment(cid), setCommentsOpen(true))}
+                        onPlace={(x, y) => {
+                          setPlacingComment(false)
+                          setCommentDraft({ pageId: p.id, x, y })
+                        }}
+                      />
+                    )}
                     {selBox && selection?.pageId === p.id && (
                       <SelectionFrame
                         box={selBox}
@@ -2014,6 +2139,18 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
               </div>
             )}
           </div>
+          {commentsOpen && (
+            <CommentsPanel
+              api={comments}
+              pageIds={pages.map((p) => p.id)}
+              placing={placingComment}
+              onPlace={() => setPlacingComment((v) => !v)}
+              active={activeComment}
+              onActive={setActiveComment}
+              onJump={scrollToPage}
+              onClose={() => (setCommentsOpen(false), setPlacingComment(false))}
+            />
+          )}
           {timerOpen && <TimeKeeper onClose={() => setTimerOpen(false)} />}
           {audioOpen && (
             <AudioPanel
@@ -2100,6 +2237,13 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         pickNotebook.onPick(n)
       }} />}
       {prompt && <PromptDialog {...prompt} onClose={() => setPrompt(null)} />}
+      {shareOpen && nb && <ShareDialog nb={nb} onClose={() => setShareOpen(false)} />}
+      {commentDraft && (
+        <CommentPrompt
+          onClose={() => setCommentDraft(null)}
+          onSubmit={(text) => void comments.add({ ...commentDraft, text }).catch((e: Error) => flash(e.message))}
+        />
+      )}
       {helpOpen && (
         <Modal title="Keyboard shortcuts" onClose={() => setHelpOpen(false)}>
           <table className="shortcut-table">

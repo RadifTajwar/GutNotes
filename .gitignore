@@ -23,5 +23,13 @@ dist-ssr
 *.sln
 *.sw?
 
+<<<<<<< HEAD
 # Copied from node_modules by scripts/copy-ocr-assets.mjs
 public/ocr/
+=======
+# Secrets
+.env
+.env.*
+!.env.example
+.data
+>>>>>>> origin/claude/project-thread-p96s3l

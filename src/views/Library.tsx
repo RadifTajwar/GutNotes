@@ -14,7 +14,12 @@ import { nextTheme, themeLabel } from '../lib/theme'
 import { searchAll, type NotebookResult } from '../lib/search'
 import { getOcrLang, setOcrLang } from '../lib/ocr'
 import { FIND_KEY, LanguageDialog } from './Editor'
-import { exportBackup, importBackup, importImagesNotebook, importPdfNotebook, mergeNotebooks } from '../lib/importers'
+import { exportBackup, importAnyFile, importBackup, importImagesNotebook, importOfficeNotebook, importPdfNotebook, mergeNotebooks } from '../lib/importers'
+import { AccountMenu } from '../components/AccountMenu'
+import { useAuth } from '../lib/auth'
+import { api } from '../lib/api'
+import { CloudBackupsDialog } from '../components/CloudBackups'
+import { dropboxEnabled, googleDriveEnabled, pickFromDropbox, pickFromGoogleDrive } from '../lib/clouddrive'
 
 export const COVERS = ['#1f6f62', '#2f4b7c', '#b4543a', '#d9a441', '#6b4f8a', '#3d7d3a', '#c45a7a', '#4a4f57']
 
@@ -60,7 +65,9 @@ export function Library({ folderId }: { folderId: string | null }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [sort, setSort] = useState<SortKey>(() => (localStorage.getItem('gutnotes.sort') as SortKey) ?? 'edited')
   const [view, setView] = useState<'grid' | 'list'>(() => (localStorage.getItem('gutnotes.view') as 'grid' | 'list') ?? 'grid')
-  const [filter, setFilter] = useState<'all' | 'favorites' | 'quick'>('all')
+  const [filter, setFilter] = useState<'all' | 'favorites' | 'quick' | 'shared'>('all')
+  const [cloudOpen, setCloudOpen] = useState(false)
+  const [sharedWithMe, setSharedWithMe] = useState<{ token: string; title: string; ownerName: string }[] | null>(null)
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   useEffect(() => localStorage.setItem('gutnotes.sort', sort), [sort])
@@ -93,12 +100,13 @@ export function Library({ folderId }: { folderId: string | null }) {
     else go.notebook(n.id)
   }
   const fileInput = useRef<HTMLInputElement>(null)
-  const pickKind = useRef<'pdf' | 'images' | 'backup'>('pdf')
+  const pickKind = useRef<'pdf' | 'images' | 'backup' | 'office'>('pdf')
 
-  const pick = (kind: 'pdf' | 'images' | 'backup') => {
+  const pick = (kind: 'pdf' | 'images' | 'backup' | 'office') => {
     pickKind.current = kind
     const el = fileInput.current!
-    el.accept = kind === 'pdf' ? 'application/pdf,.pdf' : kind === 'images' ? 'image/*' : '.gutnotes,application/json'
+    el.accept =
+      kind === 'pdf' ? 'application/pdf,.pdf' : kind === 'images' ? 'image/*' : kind === 'office' ? '.docx,.pptx' : '.gutnotes,application/json'
     el.multiple = kind === 'images'
     el.click()
   }
@@ -109,6 +117,10 @@ export function Library({ folderId }: { folderId: string | null }) {
       if (kind === 'pdf') {
         setBusy('Importing PDF…')
         const nb = await importPdfNotebook(files[0], folderId)
+        go.notebook(nb.id)
+      } else if (kind === 'office') {
+        setBusy('Importing document…')
+        const nb = await importOfficeNotebook(files[0], folderId)
         go.notebook(nb.id)
       } else if (kind === 'images') {
         setBusy('Importing images…')
@@ -125,6 +137,20 @@ export function Library({ folderId }: { folderId: string | null }) {
       setBusy(null)
     }
   }
+  const importFromCloud = async (pickFile: () => Promise<File | null>) => {
+    try {
+      const f = await pickFile()
+      if (!f) return
+      setBusy(`Importing ${f.name}…`)
+      const nb = await importAnyFile(f, folderId)
+      if (nb) go.notebook(nb.id)
+      else setDialog({ kind: 'message', title: 'Backup restored', text: 'Your backup was restored.' })
+    } catch (e) {
+      setDialog({ kind: 'message', title: 'Import failed', text: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setBusy(null)
+    }
+  }
   const backup = async () => {
     setBusy('Preparing backup…')
     try {
@@ -133,6 +159,7 @@ export function Library({ folderId }: { folderId: string | null }) {
       setBusy(null)
     }
   }
+  const auth = useAuth()
 
   const folderById = useMemo(() => new Map(folders.map((f) => [f.id, f])), [folders])
   const current = folderId ? folderById.get(folderId) ?? null : null
@@ -153,6 +180,8 @@ export function Library({ folderId }: { folderId: string | null }) {
       ? notebooks.filter((n) => n.favorite)
       : filter === 'quick'
         ? notebooks.filter((n) => n.quick)
+        : filter === 'shared'
+          ? []
         : notebooks.filter((n) => n.folderId === folderId && !n.quick)
   ).sort(SORTERS[sort])
   const quickCount = notebooks.filter((n) => n.quick).length
@@ -179,7 +208,14 @@ export function Library({ folderId }: { folderId: string | null }) {
     go.notebook(nb.id, pageId)
   }
 
-  const empty = loaded && shownFolders.length === 0 && shownNotebooks.length === 0 && !results?.length
+  useEffect(() => {
+    if (filter !== 'shared') return
+    setSharedWithMe(null)
+    api<{ withMe: { token: string; title: string; ownerName: string }[] }>('/share/mine')
+      .then((r) => setSharedWithMe(r.withMe))
+      .catch(() => setSharedWithMe([]))
+  }, [filter])
+  const empty = filter !== 'shared' && loaded && shownFolders.length === 0 && shownNotebooks.length === 0 && !results?.length
 
   return (
     <div className="library">
@@ -227,14 +263,19 @@ export function Library({ folderId }: { folderId: string | null }) {
                 },
                 { label: 'Import PDF…', onSelect: () => pick('pdf') },
                 { label: 'Import images…', onSelect: () => pick('images') },
+                { label: 'Import Word or PowerPoint…', onSelect: () => pick('office') },
+                ...(googleDriveEnabled ? [{ label: 'Import from Google Drive…', onSelect: () => void importFromCloud(pickFromGoogleDrive) }] : []),
+                ...(dropboxEnabled ? [{ label: 'Import from Dropbox…', onSelect: () => void importFromCloud(pickFromDropbox) }] : []),
                 { label: 'Back up everything', onSelect: backup },
                 { label: 'Restore from backup…', onSelect: () => pick('backup') },
+                ...(auth.status === 'signedIn' ? [{ label: 'Cloud backups…', onSelect: () => setCloudOpen(true) }] : []),
                 { label: 'Handwriting recognition…', onSelect: () => setDialog({ kind: 'language' }) },
                 { label: themeLabel(), onSelect: nextTheme },
               ]}
             />
           )}
         </div>
+        {auth.status === 'signedIn' && <AccountMenu user={auth.user} />}
       </header>
 
       <nav className="crumbs">
@@ -259,6 +300,9 @@ export function Library({ folderId }: { folderId: string | null }) {
           <button className={filter === 'quick' ? 'on' : ''} onClick={() => setFilter('quick')}>
             QuickNotes{quickCount ? ` (${quickCount})` : ''}
           </button>
+          {auth.status === 'signedIn' && (
+            <button className={filter === 'shared' ? 'on' : ''} onClick={() => setFilter('shared')}>Shared with me</button>
+          )}
         </div>
         <div className="spacer" />
         <label className="sort">
@@ -330,6 +374,36 @@ export function Library({ folderId }: { folderId: string | null }) {
             <button className="btn primary" onClick={() => setDialog({ kind: 'newNotebook' })}>
               Create a notebook
             </button>
+          )}
+        </div>
+      )}
+
+      {filter === 'shared' && !q && (
+        <div className="shared-list">
+          {sharedWithMe === null ? (
+            <p className="muted">Loading…</p>
+          ) : !sharedWithMe.length ? (
+            <div className="empty">
+              <p>Notebooks people share with you appear here after you open their link.</p>
+            </div>
+          ) : (
+            sharedWithMe.map((s) => (
+              <div key={s.token} className="shared-row">
+                <button className="shared-open" onClick={() => go.shared(s.token)}>
+                  <strong>{s.title}</strong>
+                  <span className="muted">from {s.ownerName}</span>
+                </button>
+                <button
+                  className="btn small"
+                  onClick={async () => {
+                    await api(`/share/${s.token}/visit`, { method: 'DELETE' }).catch(() => {})
+                    setSharedWithMe((l) => l?.filter((x) => x.token !== s.token) ?? null)
+                  }}
+                >
+                  Remove
+                </button>
+              </div>
+            ))
           )}
         </div>
       )}
@@ -601,6 +675,7 @@ export function Library({ folderId }: { folderId: string | null }) {
           <p>{dialog.text}</p>
         </Modal>
       )}
+      {cloudOpen && <CloudBackupsDialog onClose={() => setCloudOpen(false)} />}
       {busy && <div className="toast">{busy}</div>}
     </div>
   )

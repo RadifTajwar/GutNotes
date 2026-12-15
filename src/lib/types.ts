@@ -103,6 +103,8 @@ export interface Page {
   paperOpts?: PaperOptions
   /** Recognised handwriting and text in images, for search. */
   ocr?: OcrResult
+  /** Ids of strokes erased from this page, kept so sync doesn't bring them back. */
+  removedStrokeIds?: string[]
 }
 
 export interface TextLine {
