@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as store from '../lib/db'
 import { go } from '../lib/router'
-import type { Folder, Notebook, PaperColor, PaperTemplate } from '../lib/types'
+import { PAGE_SIZES, type Folder, type Notebook, type PaperColor, type PaperTemplate } from '../lib/types'
 import { PAPER_COLORS, TEMPLATES } from '../lib/paper'
 import { Menu, Modal } from '../components/Modal'
 import { PaperPreview } from '../components/PaperPreview'
-import { IconFolder, IconMore, IconPlus, IconSearch, Logo } from '../components/Icons'
+import { IconFolder, IconMore, IconPlus, IconSearch, IconTrash, Logo } from '../components/Icons'
+import { download } from '../lib/export'
+import { exportBackup, importBackup, importImagesNotebook, importPdfNotebook, mergeNotebooks } from '../lib/importers'
 
 export const COVERS = ['#1f6f62', '#2f4b7c', '#b4543a', '#d9a441', '#6b4f8a', '#3d7d3a', '#c45a7a', '#4a4f57']
 
@@ -15,6 +17,8 @@ type Dialog =
   | { kind: 'rename'; target: { type: 'folder'; item: Folder } | { type: 'notebook'; item: Notebook } }
   | { kind: 'move'; item: Notebook | Folder; type: 'folder' | 'notebook' }
   | { kind: 'delete'; item: Notebook | Folder; type: 'folder' | 'notebook' }
+  | { kind: 'merge'; item: Notebook }
+  | { kind: 'message'; title: string; text: string }
   | null
 
 function useLibraryData() {
@@ -24,7 +28,7 @@ function useLibraryData() {
   const load = useCallback(async () => {
     const [f, n] = await Promise.all([store.listFolders(), store.listNotebooks()])
     setFolders(f)
-    setNotebooks(n)
+    setNotebooks(n.filter((x) => !x.trashedAt))
     setLoaded(true)
   }, [])
   useEffect(() => {
@@ -40,6 +44,48 @@ export function Library({ folderId }: { folderId: string | null }) {
   const [dialog, setDialog] = useState<Dialog>(null)
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const [newMenu, setNewMenu] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const pickKind = useRef<'pdf' | 'images' | 'backup'>('pdf')
+
+  const pick = (kind: 'pdf' | 'images' | 'backup') => {
+    pickKind.current = kind
+    const el = fileInput.current!
+    el.accept = kind === 'pdf' ? 'application/pdf,.pdf' : kind === 'images' ? 'image/*' : '.gutnotes,application/json'
+    el.multiple = kind === 'images'
+    el.click()
+  }
+  const onPicked = async (files: File[]) => {
+    if (!files.length) return
+    const kind = pickKind.current
+    try {
+      if (kind === 'pdf') {
+        setBusy('Importing PDF…')
+        const nb = await importPdfNotebook(files[0], folderId)
+        go.notebook(nb.id)
+      } else if (kind === 'images') {
+        setBusy('Importing images…')
+        const nb = await importImagesNotebook(files, folderId)
+        go.notebook(nb.id)
+      } else {
+        setBusy('Restoring backup…')
+        const n = await importBackup(files[0])
+        setDialog({ kind: 'message', title: 'Backup restored', text: `Restored ${n} ${n === 1 ? 'notebook' : 'notebooks'}.` })
+      }
+    } catch (e) {
+      setDialog({ kind: 'message', title: 'Import failed', text: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setBusy(null)
+    }
+  }
+  const backup = async () => {
+    setBusy('Preparing backup…')
+    try {
+      download(await exportBackup(), `GutNotes backup ${new Date().toISOString().slice(0, 10)}.gutnotes`)
+    } finally {
+      setBusy(null)
+    }
+  }
 
   const folderById = useMemo(() => new Map(folders.map((f) => [f.id, f])), [folders])
   const current = folderId ? folderById.get(folderId) ?? null : null
@@ -69,6 +115,14 @@ export function Library({ folderId }: { folderId: string | null }) {
           <IconSearch width={18} height={18} />
           <input placeholder="Search notebooks" value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
+        <button className="icon-btn" aria-label="Trash" title="Trash" onClick={() => go.trash()}>
+          <IconTrash />
+        </button>
+        <input ref={fileInput} type="file" hidden onChange={(e) => {
+          const files = [...(e.target.files ?? [])]
+          e.target.value = ''
+          void onPicked(files)
+        }} />
         <div className="new-wrap">
           <button className="btn primary" onClick={() => setNewMenu((v) => !v)}>
             <IconPlus width={18} height={18} /> New
@@ -79,6 +133,10 @@ export function Library({ folderId }: { folderId: string | null }) {
               items={[
                 { label: 'Notebook', onSelect: () => setDialog({ kind: 'newNotebook' }) },
                 { label: 'Folder', onSelect: () => setDialog({ kind: 'newFolder' }) },
+                { label: 'Import PDF…', onSelect: () => pick('pdf') },
+                { label: 'Import images…', onSelect: () => pick('images') },
+                { label: 'Back up everything', onSelect: backup },
+                { label: 'Restore from backup…', onSelect: () => pick('backup') },
               ]}
             />
           )}
@@ -150,7 +208,8 @@ export function Library({ folderId }: { folderId: string | null }) {
                   { label: 'Rename', onSelect: () => setDialog({ kind: 'rename', target: { type: 'notebook', item: n } }) },
                   { label: 'Duplicate', onSelect: () => store.duplicateNotebook(n.id) },
                   { label: 'Move to…', onSelect: () => setDialog({ kind: 'move', item: n, type: 'notebook' }) },
-                  { label: 'Delete', danger: true, onSelect: () => setDialog({ kind: 'delete', item: n, type: 'notebook' }) },
+                  { label: 'Merge into…', onSelect: () => setDialog({ kind: 'merge', item: n }) },
+                  { label: 'Move to trash', danger: true, onSelect: () => setDialog({ kind: 'delete', item: n, type: 'notebook' }) },
                 ]}
               />
             </div>
@@ -161,8 +220,12 @@ export function Library({ folderId }: { folderId: string | null }) {
       {dialog?.kind === 'newNotebook' && (
         <NewNotebookDialog
           onClose={() => setDialog(null)}
-          onCreate={async (o) => {
+          onCreate={async ({ size, ...o }) => {
             const nb = await store.createNotebook({ ...o, folderId })
+            if (size.w !== PAGE_SIZES[0].w || size.h !== PAGE_SIZES[0].h) {
+              const pages = await store.getPages(nb)
+              await store.putPages(pages.map((p) => ({ ...p, w: size.w, h: size.h })))
+            }
             setDialog(null)
             go.notebook(nb.id)
           }}
@@ -208,7 +271,7 @@ export function Library({ folderId }: { folderId: string | null }) {
       )}
       {dialog?.kind === 'delete' && (
         <Modal
-          title={dialog.type === 'folder' ? 'Delete folder?' : 'Delete notebook?'}
+          title={dialog.type === 'folder' ? 'Delete folder?' : 'Move to trash?'}
           onClose={() => setDialog(null)}
           footer={
             <>
@@ -218,26 +281,75 @@ export function Library({ folderId }: { folderId: string | null }) {
               <button
                 className="btn danger"
                 onClick={async () => {
-                  if (dialog.type === 'folder') await store.deleteFolder(dialog.item.id)
-                  else await store.deleteNotebook(dialog.item.id)
+                  if (dialog.type === 'folder') await trashFolder(dialog.item.id, folders, notebooks)
+                  else await store.updateNotebook({ ...(dialog.item as Notebook), trashedAt: Date.now() }, false)
                   setDialog(null)
                 }}
               >
-                Delete
+                {dialog.type === 'folder' ? 'Delete' : 'Move to trash'}
               </button>
             </>
           }
         >
           <p>
             {dialog.type === 'folder'
-              ? `“${(dialog.item as Folder).name}” and everything inside it will be deleted.`
-              : `“${(dialog.item as Notebook).title}” and all its pages will be deleted.`}{' '}
-            This can't be undone.
+              ? `“${(dialog.item as Folder).name}” and its subfolders will be deleted. Notebooks inside move to the trash.`
+              : `“${(dialog.item as Notebook).title}” moves to the trash. You can restore it from there for 30 days.`}
           </p>
         </Modal>
       )}
+      {dialog?.kind === 'merge' && (
+        <Modal title={`Merge “${dialog.item.title}” into…`} onClose={() => setDialog(null)}>
+          <p style={{ marginBottom: 12 }}>Its pages are added to the end of the notebook you pick, and it is removed.</p>
+          <div className="move-list">
+            {notebooks
+              .filter((n) => n.id !== dialog.item.id)
+              .map((n) => (
+                <button
+                  key={n.id}
+                  onClick={async () => {
+                    setDialog(null)
+                    setBusy('Merging…')
+                    await mergeNotebooks(dialog.item, n)
+                    setBusy(null)
+                  }}
+                >
+                  <span className="dot" style={{ background: n.cover }} /> {n.title}
+                </button>
+              ))}
+          </div>
+        </Modal>
+      )}
+      {dialog?.kind === 'message' && (
+        <Modal
+          title={dialog.title}
+          onClose={() => setDialog(null)}
+          footer={<button className="btn primary" onClick={() => setDialog(null)}>OK</button>}
+        >
+          <p>{dialog.text}</p>
+        </Modal>
+      )}
+      {busy && <div className="toast">{busy}</div>}
     </div>
   )
+}
+
+/** Deletes a folder tree; its notebooks go to the trash at the top level. */
+async function trashFolder(id: string, folders: Folder[], notebooks: Notebook[]) {
+  const doomed = new Set([id])
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const f of folders)
+      if (f.parentId && doomed.has(f.parentId) && !doomed.has(f.id)) {
+        doomed.add(f.id)
+        grew = true
+      }
+  }
+  const now = Date.now()
+  for (const nb of notebooks)
+    if (nb.folderId && doomed.has(nb.folderId)) await store.updateNotebook({ ...nb, folderId: null, trashedAt: now }, false)
+  await store.deleteFolder(id)
 }
 
 function CardMenu(props: {
@@ -300,13 +412,19 @@ function TextDialog(props: {
 
 function NewNotebookDialog(props: {
   onClose: () => void
-  onCreate: (o: { title: string; cover: string; template: PaperTemplate; paperColor: PaperColor }) => void
+  onCreate: (o: { title: string; cover: string; template: PaperTemplate; paperColor: PaperColor; size: { w: number; h: number } }) => void
 }) {
+  const [size, setSize] = useState('a4')
+  const [landscape, setLandscape] = useState(false)
+  const dims = () => {
+    const s = PAGE_SIZES.find((x) => x.id === size)!
+    return landscape === s.w > s.h || s.w === s.h ? { w: s.w, h: s.h } : { w: s.h, h: s.w }
+  }
   const [title, setTitle] = useState('Untitled notebook')
   const [cover, setCover] = useState(COVERS[0])
   const [template, setTemplate] = useState<PaperTemplate>('lined')
   const [paperColor, setPaperColor] = useState<PaperColor>('white')
-  const submit = () => title.trim() && props.onCreate({ title: title.trim(), cover, template, paperColor })
+  const submit = () => title.trim() && props.onCreate({ title: title.trim(), cover, template, paperColor, size: dims() })
   return (
     <Modal
       title="New notebook"
@@ -370,6 +488,20 @@ function NewNotebookDialog(props: {
               {PAPER_COLORS[c].label}
             </button>
           ))}
+        </div>
+      </div>
+      <div className="field">
+        <span>Page size</span>
+        <div className="row">
+          <select className="mini-select" value={size} onChange={(e) => setSize(e.target.value)}>
+            {PAGE_SIZES.map((s) => (
+              <option key={s.id} value={s.id}>{s.label}</option>
+            ))}
+          </select>
+          <div className="seg small">
+            <button className={!landscape ? 'on' : ''} onClick={() => setLandscape(false)}>Portrait</button>
+            <button className={landscape ? 'on' : ''} onClick={() => setLandscape(true)}>Landscape</button>
+          </div>
         </div>
       </div>
     </Modal>

@@ -55,6 +55,30 @@ export interface Page {
   strokes: Stroke[]
   texts?: TextBox[]
   images?: ImageItem[]
+  links?: LinkItem[]
+  /** Page size in page units; missing means A4 portrait. */
+  w?: number
+  h?: number
+  /** A PDF page shown under the ink. */
+  pdf?: { fileId: string; index: number }
+  /** A custom template image (stored file) shown instead of the paper pattern. */
+  bgFileId?: string
+}
+
+export interface LinkItem {
+  id: string
+  x: number
+  y: number
+  w: number
+  h: number
+  url?: string
+  pageId?: string
+}
+
+export interface OutlineEntry {
+  id: string
+  title: string
+  pageId: string
 }
 
 export interface Notebook {
@@ -65,6 +89,9 @@ export interface Notebook {
   pageIds: string[]
   createdAt: number
   updatedAt: number
+  /** Set when the notebook is in the trash. */
+  trashedAt?: number
+  outline?: OutlineEntry[]
 }
 
 export interface Folder {
@@ -74,6 +101,17 @@ export interface Folder {
   createdAt: number
 }
 
-/** Page size in page units (A4 at 96 dpi). */
+/** Default page size in page units (A4 at 96 dpi). */
 export const PAGE_W = 794
 export const PAGE_H = 1123
+
+export const pageW = (p: Pick<Page, 'w'>) => p.w ?? PAGE_W
+export const pageH = (p: Pick<Page, 'h'>) => p.h ?? PAGE_H
+
+export const PAGE_SIZES: { id: string; label: string; w: number; h: number }[] = [
+  { id: 'a4', label: 'A4', w: 794, h: 1123 },
+  { id: 'letter', label: 'Letter', w: 816, h: 1056 },
+  { id: 'a5', label: 'A5', w: 559, h: 794 },
+  { id: 'square', label: 'Square', w: 900, h: 900 },
+  { id: 'wide', label: '16:9', w: 1280, h: 720 },
+]

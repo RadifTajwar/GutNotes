@@ -33,6 +33,21 @@ function outlineToPath(outline: number[][]) {
   return path
 }
 
+/** The stroke's outline as an SVG path string (for PDF export). */
+export function strokeSvgPath(s: Stroke): string {
+  if (s.shape) return s.points.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(2)}`).join(' ')
+  const o = getStroke(s.points, strokeOptions(s, true))
+  if (o.length < 2) return ''
+  const f = (n: number) => n.toFixed(2)
+  let d = `M${f(o[0][0])} ${f(o[0][1])}`
+  for (let i = 1; i < o.length; i++) {
+    const [x0, y0] = o[i]
+    const [x1, y1] = o[(i + 1) % o.length]
+    d += ` Q${f(x0)} ${f(y0)} ${f((x0 + x1) / 2)} ${f((y0 + y1) / 2)}`
+  }
+  return d + ' Z'
+}
+
 const pathCache = new WeakMap<Stroke, Path2D>()
 
 export function strokePath(s: Stroke, live = false): Path2D {
@@ -89,6 +104,15 @@ function getImage(src: string) {
     images.set(src, img)
   }
   return img.complete && img.naturalWidth ? img : null
+}
+export function loadImage(src: string): Promise<HTMLImageElement> {
+  const img = images.get(src) ?? new Image()
+  if (!images.has(src)) {
+    img.onload = () => imageListeners.forEach((fn) => fn())
+    img.src = src
+    images.set(src, img)
+  }
+  return img.complete && img.naturalWidth ? Promise.resolve(img) : img.decode().then(() => img)
 }
 export function drawImageItem(ctx: CanvasRenderingContext2D, it: ImageItem) {
   const img = getImage(it.src)

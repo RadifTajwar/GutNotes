@@ -1,12 +1,13 @@
 import { useEffect, useRef } from 'react'
 import type { Box } from '../lib/geometry'
 import type { TextBox } from '../lib/types'
+import { FONT_CSS } from '../lib/render'
 
 export const FONTS: Record<TextBox['font'], { label: string; css: string }> = {
-  sans: { label: 'Sans', css: 'ui-rounded, system-ui, -apple-system, "Segoe UI", sans-serif' },
-  serif: { label: 'Serif', css: 'Georgia, "Times New Roman", serif' },
-  mono: { label: 'Mono', css: 'ui-monospace, Menlo, Consolas, monospace' },
-  hand: { label: 'Hand', css: '"Bradley Hand", "Segoe Print", "Comic Sans MS", cursive' },
+  sans: { label: 'Sans', css: FONT_CSS.sans },
+  serif: { label: 'Serif', css: FONT_CSS.serif },
+  mono: { label: 'Mono', css: FONT_CSS.mono },
+  hand: { label: 'Hand', css: FONT_CSS.hand },
 }
 
 export function TextLayer(props: {
@@ -103,6 +104,7 @@ export function SelectionFrame(props: {
   colors: string[]
   onColor: (c: string) => void
   onAction: (a: 'copy' | 'cut' | 'duplicate' | 'delete' | 'front' | 'back') => void
+  onLink: () => void
 }) {
   const { box, zoom } = props
   const pad = 6
@@ -127,6 +129,7 @@ export function SelectionFrame(props: {
         <button onClick={() => props.onAction('duplicate')}>Duplicate</button>
         <button onClick={() => props.onAction('front')}>To front</button>
         <button onClick={() => props.onAction('back')}>To back</button>
+        <button onClick={props.onLink}>Link</button>
         <button className="danger" onClick={() => props.onAction('delete')}>
           Delete
         </button>
