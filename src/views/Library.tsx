@@ -102,6 +102,17 @@ export function Library({ folderId }: { folderId: string | null }) {
   const fileInput = useRef<HTMLInputElement>(null)
   const pickKind = useRef<'pdf' | 'images' | 'backup' | 'office'>('pdf')
 
+  const newKind = async (kind: 'whiteboard' | 'document') => {
+    const nb = await store.createNotebook({
+      title: kind === 'whiteboard' ? 'Whiteboard' : 'Untitled document',
+      folderId,
+      cover: kind === 'whiteboard' ? '#3d5a80' : '#6b7280',
+      template: 'blank',
+      paperColor: 'white',
+      kind,
+    })
+    go.notebook(nb.id)
+  }
   const pick = (kind: 'pdf' | 'images' | 'backup' | 'office') => {
     pickKind.current = kind
     const el = fileInput.current!
@@ -248,6 +259,8 @@ export function Library({ folderId }: { folderId: string | null }) {
               onClose={() => setNewMenu(false)}
               items={[
                 { label: 'Notebook', onSelect: () => setDialog({ kind: 'newNotebook' }) },
+                { label: 'Whiteboard', onSelect: () => void newKind('whiteboard') },
+                { label: 'Text document', onSelect: () => void newKind('document') },
                 { label: 'Folder', onSelect: () => setDialog({ kind: 'newFolder' }) },
                 {
                   label: `Planner for ${new Date().getFullYear() + (new Date().getMonth() >= 10 ? 1 : 0)}`,
@@ -443,6 +456,7 @@ export function Library({ folderId }: { folderId: string | null }) {
               aria-pressed={selecting ? selected.has(n.id) : undefined}
             >
               {!n.coverImage && view === 'grid' && <span className="cover-label">{n.title}</span>}
+              {n.kind && <span className="cover-kind">{n.kind === 'whiteboard' ? 'Whiteboard' : 'Doc'}</span>}
               {n.lock && <span className="cover-badge" title="Locked"><IconLock width={14} height={14} /></span>}
               {selecting && <span className={`check ${selected.has(n.id) ? 'on' : ''}`} aria-hidden>✓</span>}
             </button>

@@ -100,6 +100,19 @@ function selectionBox(page: Page, sel: Selection): Box | null {
   ])
 }
 
+/** Whiteboards grow to the right and down when content comes near an edge. */
+const GROW_MARGIN = 400
+const GROW_STEP = 1600
+function growBoard(page: Page): Page {
+  const box = unionBox([...page.strokes.map(strokeBox), ...(page.texts ?? []).map(textBox), ...(page.images ?? []), ...(page.stickies ?? [])])
+  if (!box) return page
+  const w = pageW(page)
+  const h = pageH(page)
+  const nw = box.x + box.w > w - GROW_MARGIN ? w + GROW_STEP : w
+  const nh = box.y + box.h > h - GROW_MARGIN ? h + GROW_STEP : h
+  return nw === w && nh === h ? page : { ...page, w: nw, h: nh }
+}
+
 function applyTransform(page: Page, sel: Selection, t: Transform): Page {
   return {
     ...page,
@@ -427,8 +440,9 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     (next: Page, before?: Page) => {
       const prev = before ?? getPage(next.id)
       if (!prev) return
-      putPage(next)
-      pushAction([{ pageId: next.id, before: prev, after: next }])
+      const grown = nbRef.current?.kind === 'whiteboard' ? growBoard(next) : next
+      putPage(grown)
+      pushAction([{ pageId: next.id, before: prev, after: grown }])
     },
     [putPage, pushAction],
   )
@@ -1935,7 +1949,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
           <IconSearch />
         </button>
         <LivePeers live={live} />
-        <span className="page-count">{pages.length ? `${currentPage + 1} / ${pages.length}` : ''}</span>
+        <span className="page-count">{nb?.kind === 'whiteboard' ? 'Whiteboard' : pages.length ? `${currentPage + 1} / ${pages.length}` : ''}</span>
         <div className="new-wrap">
           <button className="icon-btn" aria-label="More" onClick={() => setPagesMenu((v) => !v)}>
             <IconMore />
@@ -1944,8 +1958,12 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
             <Menu
               onClose={() => setPagesMenu(false)}
               items={[
-                { label: 'Add page after this one', onSelect: addPage },
-                { label: 'Insert PDF pages…', onSelect: () => pdfInput.current?.click() },
+                ...(nb?.kind === 'whiteboard'
+                  ? []
+                  : [
+                      { label: 'Add page after this one', onSelect: addPage },
+                      { label: 'Insert PDF pages…', onSelect: () => pdfInput.current?.click() },
+                    ]),
                 { label: 'Paper, size and template…', onSelect: () => setTemplateDialog(true) },
                 ...(readClip() ? [{ label: 'Paste', onSelect: () => pasteClip(readClip()!) }] : []),
                 { label: 'New flashcard…', onSelect: () => setCardDraft({}) },

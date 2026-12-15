@@ -160,7 +160,15 @@ export interface Notebook {
   /** Audio recorded while writing; files live in the files store. */
   recordings?: Recording[]
   cards?: Flashcard[]
+  /** Missing means an ordinary paged notebook. */
+  kind?: 'whiteboard' | 'document'
+  /** Body of a text document (sanitised HTML). */
+  doc?: { html: string }
 }
+
+/** A whiteboard starts as one big page that grows as you write near its edges. */
+export const BOARD_W = 3200
+export const BOARD_H = 2200
 
 export interface Recording {
   id: string
