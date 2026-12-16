@@ -9,7 +9,7 @@ import { PAGE_SIZES, type Folder, type Notebook, type PaperColor, type PaperTemp
 import { PAPER_COLORS, TEMPLATES } from '../lib/paper'
 import { Menu, Modal } from '../components/Modal'
 import { PaperPreview } from '../components/PaperPreview'
-import { IconBolt, IconFolder, IconGrid, IconList, IconLock, IconMore, IconPlus, IconSearch, IconStar, IconTrash, Logo } from '../components/Icons'
+import { IconBolt, IconFolder, IconGrid, IconList, IconLock, IconMore, IconPlus, IconSearch, IconStar, Logo } from '../components/Icons'
 import { checkLock, makeLock, markUnlocked } from '../lib/lock'
 import { PasswordDialog } from '../components/PasswordDialog'
 import { download } from '../lib/export'
@@ -20,6 +20,7 @@ import { getOcrLang, setOcrLang } from '../lib/ocr'
 import { FIND_KEY, LanguageDialog } from './Editor'
 import { exportBackup, importAnyFile, importBackup, importImagesNotebook, importOfficeNotebook, importPdfNotebook, mergeNotebooks } from '../lib/importers'
 import { AccountMenu } from '../components/AccountMenu'
+import { AppNav, takePendingFilter } from '../components/AppNav'
 import { useAuth } from '../lib/auth'
 import { api } from '../lib/api'
 import { CloudBackupsDialog } from '../components/CloudBackups'
@@ -40,6 +41,7 @@ export const COVERS = [
   '#3d424a', // slate
   '#1e1f22', // black
 ]
+const SECTION_TITLES = { all: 'Library', favorites: 'Favorites', quick: 'QuickNotes', shared: 'Shared with me', teams: 'Teams' } as const
 const coverStyle = (c?: string) => ({ '--c': c ?? COVERS[0] }) as CSSProperties
 
 type Dialog =
@@ -84,7 +86,11 @@ export function Library({ folderId }: { folderId: string | null }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [sort, setSort] = useState<SortKey>(() => (localStorage.getItem('gutnotes.sort') as SortKey) ?? 'edited')
   const [view, setView] = useState<'grid' | 'list'>(() => (localStorage.getItem('gutnotes.view') as 'grid' | 'list') ?? 'grid')
-  const [filter, setFilter] = useState<'all' | 'favorites' | 'quick' | 'shared' | 'teams'>(() => (sessionStorage.getItem('gutnotes.showTeams') ? (sessionStorage.removeItem('gutnotes.showTeams'), 'teams') : 'all'))
+  const [filter, setFilter] = useState<'all' | 'favorites' | 'quick' | 'shared' | 'teams'>(() => {
+    if (sessionStorage.getItem('gutnotes.showTeams')) return (sessionStorage.removeItem('gutnotes.showTeams'), 'teams')
+    const pending = takePendingFilter()
+    return pending && pending !== 'trash' ? pending : 'all'
+  })
   const [cloudOpen, setCloudOpen] = useState(false)
   const [langOpen, setLangOpen] = useState(false)
   const [galleryOpen, setGalleryOpen] = useState(false)
@@ -260,7 +266,19 @@ export function Library({ folderId }: { folderId: string | null }) {
   const empty = filter !== 'shared' && filter !== 'teams' && loaded && shownFolders.length === 0 && shownNotebooks.length === 0 && !results?.length
 
   return (
-    <div className="library">
+    <div className="app-shell">
+      <AppNav
+        active={filter}
+        signedIn={auth.status === 'signedIn'}
+        counts={{ quick: quickCount }}
+        onSelect={(k) => {
+          if (k === 'trash') return go.trash()
+          setFilter(k)
+          if (folderId && k !== 'all') go.library()
+          if (k === 'all' && folderId) go.library()
+        }}
+      />
+    <div className="library app-main">
       <header className="lib-header">
         <div className="brand" onClick={() => go.library()}>
           <Logo />
@@ -268,22 +286,19 @@ export function Library({ folderId }: { folderId: string | null }) {
         </div>
         <label className="search">
           <IconSearch width={18} height={18} />
-          <input placeholder={tr('Search notebooks')} value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input type="search" placeholder={tr('Search notebooks and handwriting')} aria-label={tr('Search notebooks')} value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
-        <button className="btn" onClick={() => void quickNote()} title={tr('Start a QuickNote you can file later')}>
-          <IconBolt width={18} height={18} /> {tr('Quick note')}</button>
+        <button className="btn quick-btn" onClick={() => void quickNote()} title={tr('Start a QuickNote you can file later')} aria-label={tr('Quick note')}>
+          <IconBolt width={18} height={18} /> <span className="btn-label">{tr('Quick note')}</span></button>
         <ThemeSwitch />
-        <button className="icon-btn" aria-label={tr('Trash')} title={tr('Trash')} onClick={() => go.trash()}>
-          <IconTrash />
-        </button>
         <input ref={fileInput} type="file" hidden onChange={(e) => {
           const files = [...(e.target.files ?? [])]
           e.target.value = ''
           void onPicked(files)
         }} />
         <div className="new-wrap">
-          <button className="btn primary" onClick={() => setNewMenu((v) => !v)}>
-            <IconPlus width={18} height={18} /> {tr('New')}</button>
+          <button className="btn primary new-btn" aria-label={tr('New')} aria-haspopup="menu" aria-expanded={newMenu} onClick={() => setNewMenu((v) => !v)}>
+            <IconPlus width={18} height={18} /> <span className="btn-label">{tr('New')}</span></button>
           {newMenu && (
             <Menu
               onClose={() => setNewMenu(false)}
@@ -305,15 +320,15 @@ export function Library({ folderId }: { folderId: string | null }) {
                     }
                   },
                 },
-                { label: 'Import PDF…', onSelect: () => pick('pdf') },
+                { sep: true, label: 'Import PDF…', onSelect: () => pick('pdf') },
                 { label: 'Import images…', onSelect: () => pick('images') },
                 { label: 'Import Word or PowerPoint…', onSelect: () => pick('office') },
                 ...(googleDriveEnabled ? [{ label: 'Import from Google Drive…', onSelect: () => void importFromCloud(pickFromGoogleDrive) }] : []),
                 ...(dropboxEnabled ? [{ label: 'Import from Dropbox…', onSelect: () => void importFromCloud(pickFromDropbox) }] : []),
-                { label: 'Back up everything', onSelect: backup },
+                { sep: true, label: 'Back up everything', onSelect: backup },
                 { label: 'Restore from backup…', onSelect: () => pick('backup') },
                 ...(auth.status === 'signedIn' ? [{ label: 'Cloud backups…', onSelect: () => setCloudOpen(true) }] : []),
-                { label: 'Handwriting recognition…', onSelect: () => setDialog({ kind: 'language' }) },
+                { sep: true, label: 'Handwriting recognition…', onSelect: () => setDialog({ kind: 'language' }) },
                 { label: 'Language…', onSelect: () => setLangOpen(true) },
               ]}
             />
@@ -322,9 +337,10 @@ export function Library({ folderId }: { folderId: string | null }) {
         {auth.status === 'signedIn' && <AccountMenu user={auth.user} />}
       </header>
 
-      <nav className="crumbs">
-        <button onClick={() => go.library()} className={!current ? 'current' : ''}>
-          {tr('Library')}
+      <div className="lib-bar">
+      <nav className="crumbs" aria-label={tr('Folders')}>
+        <button onClick={() => (setFilter('all'), go.library())} className={!current ? 'current' : ''}>
+          {tr(SECTION_TITLES[filter])}
         </button>
         {crumbs.map((f) => (
           <span key={f.id}>
@@ -338,20 +354,6 @@ export function Library({ folderId }: { folderId: string | null }) {
       </nav>
 
       <div className="lib-tools">
-        <div className="seg small" role="tablist" aria-label={tr('Show')}>
-          <button className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>{tr('All')}</button>
-          <button className={filter === 'favorites' ? 'on' : ''} onClick={() => setFilter('favorites')}>{tr('Favorites')}</button>
-          <button className={filter === 'quick' ? 'on' : ''} onClick={() => setFilter('quick')}>
-            {tr('QuickNotes')}{quickCount ? ` (${quickCount})` : ''}
-          </button>
-          {auth.status === 'signedIn' && (
-            <button className={filter === 'shared' ? 'on' : ''} onClick={() => setFilter('shared')}>{tr('Shared with me')}</button>
-          )}
-          {auth.status === 'signedIn' && (
-            <button className={filter === 'teams' ? 'on' : ''} onClick={() => setFilter('teams')}>{tr('Teams')}</button>
-          )}
-        </div>
-        <div className="spacer" />
         <label className="sort">
           <span className="muted">{tr('Sort')}</span>
           <select className="mini-select" aria-label={tr('Sort by')} value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
@@ -368,6 +370,7 @@ export function Library({ folderId }: { folderId: string | null }) {
         <button className={`btn ${selecting ? 'primary' : ''}`} onClick={() => (selecting ? endSelect() : setSelecting(true))}>
           {tr(selecting ? 'Done' : 'Select')}
         </button>
+      </div>
       </div>
       {selecting && (
         <div className="select-bar">
@@ -742,6 +745,7 @@ export function Library({ folderId }: { folderId: string | null }) {
       )}
       {cloudOpen && <CloudBackupsDialog onClose={() => setCloudOpen(false)} />}
       {busy && <div className="toast">{busy}</div>}
+    </div>
     </div>
   )
 }

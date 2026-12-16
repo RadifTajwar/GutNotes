@@ -134,6 +134,7 @@ export function Toolbar(props: {
 
   return (
     <div className={`toolbar pos-${s.toolbarPos}`} role="toolbar" aria-label={tr('Tools')} onPointerDown={(e) => e.stopPropagation()}>
+      <div className="tb-row tb-tools">
       <div className="tools">
         <ToolBtn hidden={hide("Pen (P)")} label="Pen (P)" on={tool === 'pen'} onClick={() => props.setTool('pen')}><IconPen /></ToolBtn>
         <ToolBtn hidden={hide("Highlighter (H)")} label="Highlighter (H)" on={tool === 'highlighter'} onClick={() => props.setTool('highlighter')}><IconHighlighter /></ToolBtn>
@@ -164,6 +165,25 @@ export function Toolbar(props: {
         <ToolBtn hidden={hide("Elements and stickers")} label="Elements and stickers" on={props.elements} onClick={props.onElements}><IconElements /></ToolBtn>
         <ToolBtn hidden={hide("Zoom window")} label="Zoom window" on={props.zoomWindow} onClick={props.onZoomWindow}><IconZoomWindow /></ToolBtn>
       </div>
+      <div className="new-wrap tb-options">
+        <button className="tool" aria-label={tr('Toolbar options')} title={tr('Toolbar options')} onClick={() => setMenu((v) => !v)}>
+          ⋮
+        </button>
+        {menu && (
+          <Menu
+            onClose={() => setMenu(false)}
+            items={[
+              { label: 'Toolbar at the top', onSelect: () => set({ toolbarPos: 'top' }) },
+              { label: 'Toolbar at the bottom', onSelect: () => set({ toolbarPos: 'bottom' }) },
+              { label: 'Toolbar on the left', onSelect: () => set({ toolbarPos: 'left' }) },
+              { label: 'Hide toolbar (\\)', onSelect: () => set({ toolbarHidden: true }) },
+              { label: 'Choose tools…', onSelect: () => setCustomize(true) },
+            ]}
+          />
+        )}
+      </div>
+      </div>
+      <div className="tb-row tb-opts">
 
       {tool === 'pen' && (
         <div className="group">
@@ -402,22 +422,6 @@ export function Toolbar(props: {
           ))}
         </div>
       )}
-      <div className="new-wrap">
-        <button className="tool" aria-label={tr('Toolbar options')} title={tr('Toolbar options')} onClick={() => setMenu((v) => !v)}>
-          ⋮
-        </button>
-        {menu && (
-          <Menu
-            onClose={() => setMenu(false)}
-            items={[
-              { label: 'Toolbar at the top', onSelect: () => set({ toolbarPos: 'top' }) },
-              { label: 'Toolbar at the bottom', onSelect: () => set({ toolbarPos: 'bottom' }) },
-              { label: 'Toolbar on the left', onSelect: () => set({ toolbarPos: 'left' }) },
-              { label: 'Hide toolbar (\\)', onSelect: () => set({ toolbarHidden: true }) },
-              { label: 'Choose tools…', onSelect: () => setCustomize(true) },
-            ]}
-          />
-        )}
       </div>
       {customize && (
         <Modal title={tr('Choose tools')} onClose={() => setCustomize(false)} footer={<button className="btn primary" onClick={() => setCustomize(false)}>{tr('Done')}</button>}>

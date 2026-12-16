@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom'
-import { useEffect, type ReactNode } from 'react'
+import { Fragment, useEffect, type ReactNode } from 'react'
 import { t as tr } from '../lib/i18n'
 
 export function Modal(props: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
@@ -22,7 +22,18 @@ export function Modal(props: { title: string; onClose: () => void; children: Rea
   )
 }
 
-export function Menu(props: { items: { label: string; danger?: boolean; onSelect: () => void }[]; onClose: () => void }) {
+export interface MenuItem {
+  label: string
+  danger?: boolean
+  onSelect: () => void
+  /** Draws a divider above this item. */
+  sep?: boolean
+  icon?: ReactNode
+  /** Shows the item as switched on. */
+  on?: boolean
+}
+
+export function Menu(props: { items: MenuItem[]; onClose: () => void; className?: string }) {
   useEffect(() => {
     const close = () => props.onClose()
     const t = setTimeout(() => window.addEventListener('pointerdown', close), 0)
@@ -32,19 +43,23 @@ export function Menu(props: { items: { label: string; danger?: boolean; onSelect
     }
   })
   return (
-    <div className="menu" role="menu" onPointerDown={(e) => e.stopPropagation()}>
-      {props.items.map((it) => (
-        <button
-          key={it.label}
-          role="menuitem"
-          className={it.danger ? 'danger' : ''}
-          onClick={() => {
-            props.onClose()
-            it.onSelect()
-          }}
-        >
-          {tr(it.label)}
-        </button>
+    <div className={`menu ${props.className ?? ''}`} role="menu" onPointerDown={(e) => e.stopPropagation()}>
+      {props.items.map((it, i) => (
+        <Fragment key={it.label}>
+          {it.sep && i > 0 && <div className="menu-sep" role="separator" />}
+          <button
+            role="menuitem"
+            className={`${it.danger ? 'danger' : ''} ${it.on ? 'on' : ''}`}
+            onClick={() => {
+              props.onClose()
+              it.onSelect()
+            }}
+          >
+            {it.icon}
+            <span>{tr(it.label)}</span>
+            {it.on && <span className="menu-check" aria-hidden>✓</span>}
+          </button>
+        </Fragment>
       ))}
     </div>
   )
