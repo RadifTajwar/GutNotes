@@ -5,7 +5,7 @@ import { go } from '../lib/router'
 import { newId } from '../lib/id'
 import { drawStroke, hitsStroke } from '../lib/ink'
 import {
-  cutStroke, imageBox, inBox, isScribble, pointInPolygon, recognizeShape, shapePoints, strokeBox, textBox, transformImage,
+  cutStroke, imageBox, inBox, isScribble, pointInPolygon, scribbleCovers, recognizeShape, shapePoints, strokeBox, textBox, transformImage,
   transformStroke, transformText, unionBox, type Box, type Transform,
 } from '../lib/geometry'
 import { PAPER_COLORS, TEMPLATES } from '../lib/paper'
@@ -22,7 +22,7 @@ import { IconBack, IconMinus, IconMore, IconPages, IconPlus, IconRedo, IconSearc
 import { dropboxEnabled, googleDriveEnabled, saveToDropbox, saveToGoogleDrive } from '../lib/clouddrive'
 import { CommentPins, CommentPrompt, CommentsPanel, LiveCursors, LivePeers, ShareDialog, useComments } from './Sharing'
 import { useLive } from '../lib/live'
-import { rebasePage } from '../lib/rebase'
+import { keepLocalStrokes, rebasePage } from '../lib/rebase'
 import { PalmGuard, suppressPressAndHold } from '../lib/palm'
 import { keepsInkOnCancel, missedPenDown, type LastEnd } from '../lib/penstroke'
 import { onPushed, syncNow } from '../lib/sync'
@@ -408,6 +408,10 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const lastMultiTap = useRef<{ fingers: number; at: number } | null>(null)
   const anchor = useRef<{ sx: number; sy: number; screenX: number; screenY: number } | null>(null)
   const dirty = useRef(new Set<string>())
+  /** Pages being written to local storage right now (page id → saves in flight). */
+  const saving = useRef(new Map<string, number>())
+  /** Local edits not yet in local storage: a copy read back from storage would lose them. */
+  const unsaved = (pid: string) => dirty.current.has(pid) || saving.current.has(pid)
   const saveTimer = useRef<number | undefined>(undefined)
   const spaceDown = useRef(false)
   const pasteCount = useRef(0)
@@ -477,7 +481,14 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     const toSave = pagesRef.current.filter((p) => ids.includes(p.id))
     toSave.forEach(rememberStrokes)
     if (toSave.length) {
-      const saved = await store.putPages(toSave, seenStrokes.current)
+      for (const id of ids) saving.current.set(id, (saving.current.get(id) ?? 0) + 1)
+      const saved = await store.putPages(toSave, seenStrokes.current).finally(() => {
+        for (const id of ids) {
+          const n = (saving.current.get(id) ?? 1) - 1
+          if (n > 0) saving.current.set(id, n)
+          else saving.current.delete(id)
+        }
+      })
       // Strokes that reached this device by sync while the page had unsaved edits.
       const extra = new Map<string, Stroke[]>()
       saved.forEach((sp, i) => {
@@ -541,14 +552,20 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         if (!nbNow) return
         const nbItem = items.find((i) => i.kind === 'notebook' && i.id === nbNow.id)
         if (nbItem?.deleted) return go.library(nbNow.folderId)
-        const touched = items.filter((i) => i.kind === 'page' && pagesRef.current.some((p) => p.id === i.id) && !dirty.current.has(i.id))
-        if (nbItem && !dirty.current.size) {
+        const touched = items.filter((i) => i.kind === 'page' && pagesRef.current.some((p) => p.id === i.id) && !unsaved(i.id))
+        // A synced copy never drops strokes drawn here that it doesn't have yet (writing fast while a sync lands).
+        const merge = (fresh: Page) => {
+          const local = pagesRef.current.find((p) => p.id === fresh.id)
+          return keepLiveInk(local ? keepLocalStrokes(local, fresh) : fresh)
+        }
+        if (nbItem && !dirty.current.size && !saving.current.size) {
           const fresh = await store.getNotebook(nbNow.id)
           if (!fresh) return
           nbRef.current = fresh
           setNb(fresh)
           if (fresh.pageIds.join() !== pagesRef.current.map((p) => p.id).join()) {
-            pagesRef.current = (await store.getPages(fresh)).map(keepLiveInk)
+            const pagesNow = await store.getPages(fresh)
+            pagesRef.current = pagesNow.map((p) => (unsaved(p.id) ? (pagesRef.current.find((x) => x.id === p.id) ?? merge(p)) : merge(p)))
             setPages(pagesRef.current)
             return
           }
@@ -557,10 +574,10 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         const fresh = new Map<string, Page>()
         for (const t of touched) {
           const pg = await store.getPage(t.id)
-          if (pg && !dirty.current.has(t.id)) fresh.set(t.id, pg)
+          if (pg && !unsaved(t.id)) fresh.set(t.id, pg)
         }
         if (!fresh.size) return
-        pagesRef.current = pagesRef.current.map((p) => (fresh.has(p.id) ? keepLiveInk(fresh.get(p.id)!) : p))
+        pagesRef.current = pagesRef.current.map((p) => (fresh.has(p.id) && !unsaved(p.id) ? merge(fresh.get(p.id)!) : p))
         setPages(pagesRef.current)
       }),
     [],
@@ -845,6 +862,9 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     if (!h) return null
     const ctx = h.live.getContext('2d')!
     ctx.setTransform(1, 0, 0, 1, 0, 0)
+    // The pen-hover dot leaves alpha behind; without this, live ink looked faded.
+    ctx.globalAlpha = 1
+    ctx.globalCompositeOperation = 'source-over'
     ctx.clearRect(0, 0, h.live.width, h.live.height)
     const s = h.live.width / h.w
     ctx.setTransform(s, 0, 0, s, 0, 0)
@@ -1792,8 +1812,8 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         if (!page) return
         if (g.stroke.tool === 'pen' && !g.snapped && !g.ruler && isScribble(g.stroke.points)) {
           // Scribbling over ink deletes what it touches.
-          const hit = (s: Stroke) => g.stroke.points.some(([x, y], i) => i % 2 === 0 && hitsStroke(s, x, y, 1))
-          const victims = new Set(page.strokes.filter(hit).map((s) => s.id))
+          // Only ink the scribble mostly covers goes; a stroke it merely crosses or touches stays.
+          const victims = new Set(page.strokes.filter((s) => scribbleCovers(g.stroke.points, s)).map((s) => s.id))
           const tv = new Set((page.texts ?? []).filter((t) => g.stroke.points.some(([x, y]) => inBox(x, y, textBox(t)))).map((t) => t.id))
           if (victims.size || tv.size) {
             commit({ ...page, strokes: page.strokes.filter((s) => !victims.has(s.id)), texts: page.texts?.filter((t) => !tv.has(t.id)) })

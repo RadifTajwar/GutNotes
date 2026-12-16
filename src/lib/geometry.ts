@@ -272,8 +272,25 @@ export function recognizeShape(pts: Point[]): Point[] | null {
 }
 
 // ---------- scribble to erase ----------
+/**
+ * Keeps only points at least `step` apart. Apple Pencil on iPad sends up to
+ * 240 samples a second (plus repeated coalesced samples), so raw points along a
+ * fast letter can jitter back and forth by a pixel; resampling by distance
+ * makes the scribble test see the shape, not the sensor noise.
+ */
+export function resamplePath(pts: Point[], step: number): Point[] {
+  if (!pts.length) return []
+  const out: Point[] = [pts[0]]
+  for (const p of pts) {
+    const q = out[out.length - 1]
+    if (Math.hypot(p[0] - q[0], p[1] - q[1]) >= step) out.push(p)
+  }
+  return out
+}
+
 /** A scribble goes back and forth many times inside a small area. */
-export function isScribble(pts: Point[]) {
+export function isScribble(raw: Point[]) {
+  const pts = resamplePath(raw, 3)
   if (pts.length < 12) return false
   let len = 0
   for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
@@ -284,12 +301,45 @@ export function isScribble(pts: Point[]) {
   // Count direction reversals along the longer axis.
   const axis = w >= h ? 0 : 1
   let reversals = 0, dir = 0
-  for (let i = 3; i < pts.length; i += 3) {
-    const d = pts[i][axis] - pts[i - 3][axis]
+  for (let i = 1; i < pts.length; i++) {
+    const d = pts[i][axis] - pts[i - 1][axis]
     if (Math.abs(d) < 1.5) continue
     const nd = Math.sign(d)
     if (dir && nd !== dir) reversals++
     dir = nd
   }
   return reversals >= 5
+}
+
+const segDist = (x: number, y: number, a: Point, b: Point) => {
+  const dx = b[0] - a[0], dy = b[1] - a[1]
+  const l2 = dx * dx + dy * dy
+  const t = l2 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2)) : 0
+  return Math.hypot(x - (a[0] + t * dx), y - (a[1] + t * dy))
+}
+
+/**
+ * True when a scribble really covers a stroke: most of the stroke lies under
+ * the scribble, not just a crossing or a touch. Without this, writing fast
+ * (the second line of an "x", a letter joined to the one before) could be
+ * read as scribbling out the letter before, and both vanished.
+ */
+export function scribbleCovers(scribble: Point[], s: Stroke, share = 0.5) {
+  const sc = resamplePath(scribble, 2)
+  const pts = resamplePath(s.points, 2)
+  if (!sc.length || !pts.length) return false
+  const reach = 6 + s.size / 2
+  const xs = sc.map((p) => p[0]), ys = sc.map((p) => p[1])
+  const box = { x: Math.min(...xs) - reach, y: Math.min(...ys) - reach, x2: Math.max(...xs) + reach, y2: Math.max(...ys) + reach }
+  let covered = 0
+  for (const [x, y] of pts) {
+    if (x < box.x || x > box.x2 || y < box.y || y > box.y2) continue
+    for (let i = 0; i < sc.length; i++) {
+      if (segDist(x, y, sc[i], sc[Math.min(i + 1, sc.length - 1)]) <= reach) {
+        covered++
+        break
+      }
+    }
+  }
+  return covered / pts.length >= share
 }
