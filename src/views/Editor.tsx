@@ -1810,8 +1810,9 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         if (cancelled && !keepsInkOnCancel(e)) return
         const page = getPage(g.pageId)
         if (!page) return
-        if (g.stroke.tool === 'pen' && !g.snapped && !g.ruler && isScribble(g.stroke.points)) {
-          // Scribbling over ink deletes what it touches.
+        // Off unless turned on in the pen options: it made fast handwriting vanish.
+        if (settings.scribbleErase === true && g.stroke.tool === 'pen' && !g.snapped && !g.ruler && isScribble(g.stroke.points)) {
+          // Scribbling over ink deletes what it covers.
           // Only ink the scribble mostly covers goes; a stroke it merely crosses or touches stays.
           const victims = new Set(page.strokes.filter((s) => scribbleCovers(g.stroke.points, s)).map((s) => s.id))
           const tv = new Set((page.texts ?? []).filter((t) => g.stroke.points.some(([x, y]) => inBox(x, y, textBox(t)))).map((t) => t.id))
