@@ -42,3 +42,17 @@ export function rebasePage(base: Page, next: Page, cur: Page): Page {
   }
   return out
 }
+
+/**
+ * A synced copy of a page (`fresh`, read back from local storage after a sync)
+ * replacing what's on screen (`local`). Strokes drawn here that the synced
+ * copy doesn't have yet (still being saved, or drawn while the sync ran) are
+ * kept, unless the synced copy says they were erased. Without this, writing
+ * fast while a sync lands made just-written letters vanish.
+ */
+export function keepLocalStrokes(local: Page, fresh: Page): Page {
+  const have = new Set(fresh.strokes.map((s) => s.id))
+  const erased = new Set(fresh.removedStrokeIds ?? [])
+  const missing = local.strokes.filter((s) => !have.has(s.id) && !erased.has(s.id))
+  return missing.length ? { ...fresh, strokes: [...fresh.strokes, ...missing] } : fresh
+}
