@@ -7,7 +7,9 @@ import * as store from '../lib/db'
 import { go } from '../lib/router'
 import { PAGE_SIZES, type Folder, type Notebook, type PaperColor, type PaperTemplate } from '../lib/types'
 import { PAPER_COLORS, TEMPLATES } from '../lib/paper'
-import { Menu, Modal } from '../components/Modal'
+import { Menu, Modal, type MenuItem } from '../components/Modal'
+import { CreateMenu } from '../components/CreateMenu'
+import { MiCalendar, MiCloud, MiCopy, MiDoc, MiDownload, MiFolder, MiGlobe, MiHistory, MiImage, MiLock, MiMerge, MiMove, MiNotebook, MiPalette, MiPdf, MiRename, MiScan, MiSlides, MiTemplate, MiTrash, MiUnlock, MiUpload, MiWhiteboard } from '../components/MenuIcons'
 import { PaperPreview } from '../components/PaperPreview'
 import { IconBolt, IconFolder, IconGrid, IconList, IconLock, IconMore, IconPlus, IconSearch, IconStar, Logo } from '../components/Icons'
 import { checkLock, makeLock, markUnlocked } from '../lib/lock'
@@ -83,6 +85,7 @@ export function Library({ folderId }: { folderId: string | null }) {
   const [dialog, setDialog] = useState<Dialog>(null)
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const [newMenu, setNewMenu] = useState(false)
+  const closeNew = useCallback(() => setNewMenu(false), [])
   const [busy, setBusy] = useState<string | null>(null)
   const [sort, setSort] = useState<SortKey>(() => (localStorage.getItem('gutnotes.sort') as SortKey) ?? 'edited')
   const [view, setView] = useState<'grid' | 'list'>(() => (localStorage.getItem('gutnotes.view') as 'grid' | 'list') ?? 'grid')
@@ -233,6 +236,7 @@ export function Library({ folderId }: { folderId: string | null }) {
         : notebooks.filter((n) => n.folderId === folderId && !n.quick)
   ).sort(SORTERS[sort])
   const quickCount = notebooks.filter((n) => n.quick).length
+  const plannerYear = new Date().getFullYear() + (new Date().getMonth() >= 10 ? 1 : 0)
 
   // Content search: typed text, PDF text and recognised handwriting in every notebook.
   const [results, setResults] = useState<NotebookResult[] | null>(null)
@@ -300,41 +304,54 @@ export function Library({ folderId }: { folderId: string | null }) {
           <button className="btn primary new-btn" aria-label={tr('New')} aria-haspopup="menu" aria-expanded={newMenu} onClick={() => setNewMenu((v) => !v)}>
             <IconPlus width={18} height={18} /> <span className="btn-label">{tr('New')}</span></button>
           {newMenu && (
-            <Menu
-              onClose={() => setNewMenu(false)}
-              items={[
-                { label: 'Notebook', onSelect: () => setDialog({ kind: 'newNotebook' }) },
-                { label: 'Whiteboard', onSelect: () => void newKind('whiteboard') },
-                { label: 'Text document', onSelect: () => void newKind('document') },
-                { label: 'Template gallery…', onSelect: () => setGalleryOpen(true) },
-                { label: 'Folder', onSelect: () => setDialog({ kind: 'newFolder' }) },
+            <CreateMenu
+              onClose={closeNew}
+              create={[
+                { label: 'Notebook', hint: 'Lined, grid or blank', tone: '#0f7a69', icon: <MiNotebook width={22} height={22} />, onSelect: () => setDialog({ kind: 'newNotebook' }) },
+                { label: 'Whiteboard', hint: 'Endless canvas', tone: '#3b5bab', icon: <MiWhiteboard width={22} height={22} />, onSelect: () => void newKind('whiteboard') },
+                { label: 'Document', hint: 'Typed text and lists', tone: '#c2553d', icon: <MiDoc width={22} height={22} />, onSelect: () => void newKind('document') },
+                { label: 'From a template', hint: 'Planners, to-dos and more', tone: '#6b4c9a', icon: <MiTemplate width={22} height={22} />, onSelect: () => setGalleryOpen(true) },
                 {
-                  label: `Planner for ${new Date().getFullYear() + (new Date().getMonth() >= 10 ? 1 : 0)}`,
+                  label: `${plannerYear} planner`,
+                  hint: 'Year, month and week',
+                  tone: '#b8861b',
+                  icon: <MiCalendar width={22} height={22} />,
                   onSelect: async () => {
                     setBusy('Building planner…')
                     try {
-                      const nb = await createPlanner(new Date().getFullYear() + (new Date().getMonth() >= 10 ? 1 : 0), folderId)
+                      const nb = await createPlanner(plannerYear, folderId)
                       go.notebook(nb.id)
                     } finally {
                       setBusy(null)
                     }
                   },
                 },
-                { sep: true, label: 'Import PDF…', onSelect: () => pick('pdf') },
-                { label: 'Import images…', onSelect: () => pick('images') },
-                { label: 'Import Word or PowerPoint…', onSelect: () => pick('office') },
-                ...(googleDriveEnabled ? [{ label: 'Import from Google Drive…', onSelect: () => void importFromCloud(pickFromGoogleDrive) }] : []),
-                ...(dropboxEnabled ? [{ label: 'Import from Dropbox…', onSelect: () => void importFromCloud(pickFromDropbox) }] : []),
-                { sep: true, label: 'Back up everything', onSelect: backup },
-                { label: 'Restore from backup…', onSelect: () => pick('backup') },
-                ...(auth.status === 'signedIn' ? [{ label: 'Cloud backups…', onSelect: () => setCloudOpen(true) }] : []),
-                { sep: true, label: 'Handwriting recognition…', onSelect: () => setDialog({ kind: 'language' }) },
-                { label: 'Language…', onSelect: () => setLangOpen(true) },
+                { label: 'Folder', hint: 'Group your notebooks', tone: '#5b6470', icon: <MiFolder width={22} height={22} />, onSelect: () => setDialog({ kind: 'newFolder' }) },
+              ]}
+              imports={[
+                { label: 'PDF', hint: 'Write on a PDF', icon: <MiPdf />, onSelect: () => pick('pdf') },
+                { label: 'Images', hint: 'One page per image', icon: <MiImage />, onSelect: () => pick('images') },
+                { label: 'Word or PowerPoint', hint: '.docx or .pptx', icon: <MiSlides />, onSelect: () => pick('office') },
+                ...(googleDriveEnabled ? [{ label: 'Google Drive', icon: <MiCloud />, onSelect: () => void importFromCloud(pickFromGoogleDrive) }] : []),
+                ...(dropboxEnabled ? [{ label: 'Dropbox', icon: <MiCloud />, onSelect: () => void importFromCloud(pickFromDropbox) }] : []),
+              ]}
+              backups={[
+                { label: 'Back up everything', hint: 'Save a .gutnotes file', icon: <MiDownload />, onSelect: backup },
+                { label: 'Restore from file', hint: 'Open a .gutnotes backup', icon: <MiUpload />, onSelect: () => pick('backup') },
+                ...(auth.status === 'signedIn' ? [{ label: 'Cloud backups', hint: 'Daily, newest 7 kept', icon: <MiHistory />, onSelect: () => setCloudOpen(true) }] : []),
               ]}
             />
           )}
         </div>
-        {auth.status === 'signedIn' && <AccountMenu user={auth.user} />}
+        {auth.status === 'signedIn' && (
+          <AccountMenu
+            user={auth.user}
+            settings={[
+              { label: 'Handwriting recognition…', icon: <MiScan />, onSelect: () => setDialog({ kind: 'language' }) },
+              { label: 'Language…', icon: <MiGlobe />, onSelect: () => setLangOpen(true) },
+            ]}
+          />
+        )}
       </header>
 
       <div className="lib-bar">
@@ -476,10 +493,10 @@ export function Library({ folderId }: { folderId: string | null }) {
                 open={menuFor === f.id}
                 setOpen={(o) => setMenuFor(o ? f.id : null)}
                 items={[
-                  { label: 'Rename', onSelect: () => setDialog({ kind: 'rename', target: { type: 'folder', item: f } }) },
-                  { label: 'Move to…', onSelect: () => setDialog({ kind: 'move', item: f, type: 'folder' }) },
-                  { label: 'Colour and icon…', onSelect: () => setDialog({ kind: 'folderStyle', item: f }) },
-                  { label: 'Delete', danger: true, onSelect: () => setDialog({ kind: 'delete', item: f, type: 'folder' }) },
+                  { label: 'Rename', icon: <MiRename />, onSelect: () => setDialog({ kind: 'rename', target: { type: 'folder', item: f } }) },
+                  { label: 'Move to…', icon: <MiMove />, onSelect: () => setDialog({ kind: 'move', item: f, type: 'folder' }) },
+                  { label: 'Colour and icon…', icon: <MiPalette />, onSelect: () => setDialog({ kind: 'folderStyle', item: f }) },
+                  { label: 'Delete', danger: true, sep: true, icon: <MiTrash />, onSelect: () => setDialog({ kind: 'delete', item: f, type: 'folder' }) },
                 ]}
               />
             </div>
@@ -521,15 +538,15 @@ export function Library({ folderId }: { folderId: string | null }) {
                 open={menuFor === n.id}
                 setOpen={(o) => setMenuFor(o ? n.id : null)}
                 items={[
-                  { label: 'Rename', onSelect: () => setDialog({ kind: 'rename', target: { type: 'notebook', item: n } }) },
-                  { label: 'Duplicate', onSelect: () => store.duplicateNotebook(n.id) },
-                  { label: n.quick ? 'File into folder…' : 'Move to…', onSelect: () => setDialog({ kind: 'moveMany', ids: [n.id] }) },
-                  { label: 'Merge into…', onSelect: () => setDialog({ kind: 'merge', item: n }) },
-                  { label: 'Change cover…', onSelect: () => setDialog({ kind: 'cover', item: n }) },
+                  { label: 'Rename', icon: <MiRename />, onSelect: () => setDialog({ kind: 'rename', target: { type: 'notebook', item: n } }) },
+                  { label: 'Duplicate', icon: <MiCopy />, onSelect: () => store.duplicateNotebook(n.id) },
+                  { label: n.quick ? 'File into folder…' : 'Move to…', icon: <MiMove />, onSelect: () => setDialog({ kind: 'moveMany', ids: [n.id] }) },
+                  { label: 'Merge into…', icon: <MiMerge />, onSelect: () => setDialog({ kind: 'merge', item: n }) },
+                  { label: 'Change cover…', icon: <MiPalette />, onSelect: () => setDialog({ kind: 'cover', item: n }) },
                   n.lock
-                    ? { label: 'Remove password…', onSelect: () => setDialog({ kind: 'unlock', item: n }) }
-                    : { label: 'Lock with password…', onSelect: () => setDialog({ kind: 'lock', item: n }) },
-                  { label: 'Move to trash', danger: true, onSelect: () => setDialog({ kind: 'delete', item: n, type: 'notebook' }) },
+                    ? { label: 'Remove password…', icon: <MiUnlock />, onSelect: () => setDialog({ kind: 'unlock', item: n }) }
+                    : { label: 'Lock with password…', icon: <MiLock />, onSelect: () => setDialog({ kind: 'lock', item: n }) },
+                  { label: 'Move to trash', danger: true, sep: true, icon: <MiTrash />, onSelect: () => setDialog({ kind: 'delete', item: n, type: 'notebook' }) },
                 ]}
               />
             </div>
@@ -771,7 +788,7 @@ async function trashFolder(id: string, folders: Folder[], notebooks: Notebook[])
 function CardMenu(props: {
   open: boolean
   setOpen: (o: boolean) => void
-  items: { label: string; danger?: boolean; onSelect: () => void }[]
+  items: MenuItem[]
 }) {
   return (
     <div className="card-menu">

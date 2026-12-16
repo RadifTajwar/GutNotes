@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { t as tr } from '../lib/i18n'
 import { deleteAccount, signOut, type User } from '../lib/auth'
 import { syncNow, useSyncStatus } from '../lib/sync'
-import { Modal } from './Modal'
+import { Modal, type MenuItem } from './Modal'
+import { MiMail, MiPlug, MiSignOut, MiSync, MiUserX } from './MenuIcons'
 import { EmailInDialog } from './EmailInDialog'
 import { AssistantDialog } from './AssistantDialog'
 
@@ -15,7 +16,7 @@ function ago(t: number | null) {
   return new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 }
 
-export function AccountMenu({ user }: { user: User }) {
+export function AccountMenu({ user, settings }: { user: User; settings?: MenuItem[] }) {
   const sync = useSyncStatus()
   const [open, setOpen] = useState(false)
   const [confirm, setConfirm] = useState<null | 'signout' | 'delete' | 'emailin' | 'assistant'>(null)
@@ -64,43 +65,34 @@ export function AccountMenu({ user }: { user: User }) {
       {open && (
         <div className="menu account-menu" onPointerDown={(e) => e.stopPropagation()}>
           <div className="account-head">
-            {user.name && <strong>{user.name}</strong>}
-            <span>{user.email}</span>
-            <span className={`sync-line sync-${sync.state}`}>{label}</span>
+            <span className="ah-avatar" aria-hidden>{initial}</span>
+            <div className="ah-text">
+              {user.name && <strong>{user.name}</strong>}
+              <span>{user.email}</span>
+              <span className={`sync-line sync-${sync.state}`}>{label}</span>
+            </div>
           </div>
-          <button onClick={() => syncNow()}>{tr('Sync now')}</button>
-          <button
-            onClick={() => {
-              setOpen(false)
-              setConfirm('emailin')
-            }}
-          >
-            {tr('Email to GutNotes…')}
+          <button onClick={() => syncNow()}>
+            <MiSync /> <span>{tr('Sync now')}</span>
           </button>
-          <button
-            onClick={() => {
-              setOpen(false)
-              setConfirm('assistant')
-            }}
-          >
-            {tr('AI assistant connector…')}
+          <button onClick={() => (setOpen(false), setConfirm('emailin'))}>
+            <MiMail /> <span>{tr('Email to GutNotes…')}</span>
           </button>
-          <button
-            onClick={() => {
-              setOpen(false)
-              setConfirm('signout')
-            }}
-          >
-            {tr('Sign out…')}
+          <button onClick={() => (setOpen(false), setConfirm('assistant'))}>
+            <MiPlug /> <span>{tr('AI assistant connector…')}</span>
           </button>
-          <button
-            className="danger"
-            onClick={() => {
-              setOpen(false)
-              setConfirm('delete')
-            }}
-          >
-            {tr('Delete account…')}
+          {!!settings?.length && <div className="menu-sep" role="separator" />}
+          {settings?.map((it) => (
+            <button key={it.label} onClick={() => (setOpen(false), it.onSelect())}>
+              {it.icon} <span>{tr(it.label)}</span>
+            </button>
+          ))}
+          <div className="menu-sep" role="separator" />
+          <button onClick={() => (setOpen(false), setConfirm('signout'))}>
+            <MiSignOut /> <span>{tr('Sign out…')}</span>
+          </button>
+          <button className="danger" onClick={() => (setOpen(false), setConfirm('delete'))}>
+            <MiUserX /> <span>{tr('Delete account…')}</span>
           </button>
         </div>
       )}
