@@ -22,6 +22,8 @@ import { IconBack, IconMinus, IconMore, IconPages, IconPlus, IconRedo, IconSearc
 import { dropboxEnabled, googleDriveEnabled, saveToDropbox, saveToGoogleDrive } from '../lib/clouddrive'
 import { CommentPins, CommentPrompt, CommentsPanel, LiveCursors, LivePeers, ShareDialog, useComments } from './Sharing'
 import { useLive } from '../lib/live'
+import { rebasePage } from '../lib/rebase'
+import { PalmGuard, suppressPressAndHold } from '../lib/palm'
 import { onPushed, syncNow } from '../lib/sync'
 import { AudioPanel, CardEditor, Recorder, StudyDialog, TabStrip, TimeKeeper, readPosition, savePosition, type Playback } from './Widgets'
 import { renderPage } from '../lib/render'
@@ -84,7 +86,7 @@ type Gesture =
   | { kind: 'scale'; pointerId: number; pageId: string; base: Page; box: Box; corner: string; t: Transform }
   | { kind: 'space'; pointerId: number; pageId: string; base: Page; y0: number; dy: number }
   | { kind: 'rotate'; pointerId: number; pageId: string; base: Page; cx: number; cy: number; a0: number; t: Transform }
-  | { kind: 'pan'; pointerId: number; x: number; y: number }
+  | { kind: 'pan'; pointerId: number; x: number; y: number; sx?: number; sy?: number; touch?: boolean }
   | { kind: 'pinch'; startDist: number; startZoom: number; mid?: { x: number; y: number }; startedAt: number; moved: boolean; fingers: number }
   | null
 
@@ -319,11 +321,14 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       const page = pagesRef.current.find((p) => p.id === pid)
       const stroke = st as Stroke
       if (!page || !stroke?.id || page.strokes.some((x) => x.id === stroke.id)) return
+      liveInk.current.set(stroke.id, { pageId: pid, stroke, at: Date.now() })
       pagesRef.current = pagesRef.current.map((p) => (p.id === pid ? { ...p, strokes: [...p.strokes, stroke] } : p))
+      rememberStrokes(pagesRef.current.find((p) => p.id === pid)!)
       setPages(pagesRef.current)
     },
     onErase: (pid, ids) => {
       const gone = new Set(ids)
+      for (const id of ids) liveInk.current.delete(id)
       pagesRef.current = pagesRef.current.map((p) => (p.id === pid ? { ...p, strokes: p.strokes.filter((x) => !gone.has(x.id)) } : p))
       setPages(pagesRef.current)
     },
@@ -376,6 +381,19 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const handles = useRef(new Map<string, PageHandle>())
   const pagesRef = useRef(pages)
   pagesRef.current = pages
+  /** Every stroke id each page has shown in this session, so saving can tell "erased here" from "not seen yet". */
+  const seenStrokes = useRef(new Map<string, Set<string>>())
+  const seenPages = useRef(new WeakSet<Page>())
+  const rememberStrokes = (p: Page) => {
+    if (seenPages.current.has(p)) return
+    seenPages.current.add(p)
+    let set = seenStrokes.current.get(p.id)
+    if (!set) seenStrokes.current.set(p.id, (set = new Set()))
+    for (const st of p.strokes) set.add(st.id)
+  }
+  for (const p of pages) rememberStrokes(p)
+  /** Ink collaborators drew live that may not have reached the server yet. */
+  const liveInk = useRef(new Map<string, { pageId: string; stroke: Stroke; at: number }>())
   const nbRef = useRef(nb)
   nbRef.current = nb
   const selRef = useRef(selection)
@@ -384,6 +402,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const redoStack = useRef<Action[]>([])
   const gesture = useRef<Gesture>(null)
   const touches = useRef(new Map<number, { x: number; y: number }>())
+  const palm = useRef(new PalmGuard())
   const lastMultiTap = useRef<{ fingers: number; at: number } | null>(null)
   const anchor = useRef<{ sx: number; sy: number; screenX: number; screenY: number } | null>(null)
   const dirty = useRef(new Set<string>())
@@ -435,6 +454,13 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
 
   useEffect(() => savePref('tools', settings), [settings])
   useEffect(() => savePref('stylusOnly', stylusOnly), [stylusOnly])
+  // No text selection, loupe, callout or context menu from pressing and holding on the page.
+  const unhold = useRef<(() => void) | null>(null)
+  const scrollerEl = useCallback((el: HTMLDivElement | null) => {
+    scrollerRef.current = el
+    unhold.current?.()
+    unhold.current = el ? suppressPressAndHold(el, () => toolRef.current === 'text') : null
+  }, [])
   useEffect(() => savePref('sidebar', sidebar), [sidebar])
   useEffect(() => savePref('horizontal', horizontal), [horizontal])
   useEffect(() => {
@@ -447,7 +473,22 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     const ids = [...dirty.current]
     dirty.current.clear()
     const toSave = pagesRef.current.filter((p) => ids.includes(p.id))
-    if (toSave.length) await store.putPages(toSave)
+    toSave.forEach(rememberStrokes)
+    if (toSave.length) {
+      const saved = await store.putPages(toSave, seenStrokes.current)
+      // Strokes that reached this device by sync while the page had unsaved edits.
+      const extra = new Map<string, Stroke[]>()
+      saved.forEach((sp, i) => {
+        if (sp.strokes.length !== toSave[i].strokes.length) extra.set(sp.id, sp.strokes.slice(toSave[i].strokes.length))
+      })
+      if (extra.size) {
+        pagesRef.current = pagesRef.current.map((p) => {
+          const add = extra.get(p.id)?.filter((st) => !p.strokes.some((x) => x.id === st.id))
+          return add?.length ? { ...p, strokes: [...p.strokes, ...add] } : p
+        })
+        setPages(pagesRef.current)
+      }
+    }
     if (nbRef.current && ids.length) nbRef.current = await store.updateNotebook(nbRef.current)
   }, [])
   const markDirty = useCallback(
@@ -472,6 +513,23 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   // ---------- page state and history ----------
   const getPage = (pid: string) => pagesRef.current.find((p) => p.id === pid)
 
+  /**
+   * A collaborator's live ink can show up here before their save reaches the
+   * server. When a synced copy of the page arrives without it, keep it on
+   * screen for a while instead of flickering it away.
+   */
+  const keepLiveInk = (p: Page): Page => {
+    const now = Date.now()
+    const have = new Set(p.strokes.map((x) => x.id))
+    const erased = new Set(p.removedStrokeIds ?? [])
+    const add: Stroke[] = []
+    for (const [id, li] of liveInk.current) {
+      if (now - li.at > 60_000 || have.has(id) || erased.has(id)) liveInk.current.delete(id)
+      else if (li.pageId === p.id) add.push(li.stroke)
+    }
+    return add.length ? { ...p, strokes: [...p.strokes, ...add] } : p
+  }
+
   // Changes synced from other devices or collaborators show up while the notebook is open.
   // Pages with unsaved local edits are left alone; their merge happens on the next sync.
   useEffect(
@@ -488,7 +546,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
           nbRef.current = fresh
           setNb(fresh)
           if (fresh.pageIds.join() !== pagesRef.current.map((p) => p.id).join()) {
-            pagesRef.current = await store.getPages(fresh)
+            pagesRef.current = (await store.getPages(fresh)).map(keepLiveInk)
             setPages(pagesRef.current)
             return
           }
@@ -500,16 +558,23 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
           if (pg && !dirty.current.has(t.id)) fresh.set(t.id, pg)
         }
         if (!fresh.size) return
-        pagesRef.current = pagesRef.current.map((p) => fresh.get(p.id) ?? p)
+        pagesRef.current = pagesRef.current.map((p) => (fresh.has(p.id) ? keepLiveInk(fresh.get(p.id)!) : p))
         setPages(pagesRef.current)
       }),
     [],
   )
 
-  /** Replaces a page in state. `save` marks it for saving. */
+  /**
+   * Replaces a page in state. `save` marks it for saving. `base` is the copy of
+   * the page that `next` was made from, when that may be older than what's on
+   * screen now (undo, lasso moves): ink collaborators added or erased since then
+   * is carried over instead of being wiped out. Returns the page as stored.
+   */
   const putPage = useCallback(
-    (next: Page, save = true) => {
-      const prev = pagesRef.current.find((p) => p.id === next.id)
+    (nextIn: Page, save = true, base?: Page): Page => {
+      const prev = pagesRef.current.find((p) => p.id === nextIn.id)
+      const next = base && prev ? rebasePage(base, nextIn, prev) : nextIn
+      if (prev) rememberStrokes(prev)
       if (save && prev && prev.strokes !== next.strokes && liveRef.current.connected) {
         // Show collaborators new ink and erasing right away; saving goes through sync.
         const before = new Set(prev.strokes.map((x) => x.id))
@@ -521,6 +586,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       pagesRef.current = pagesRef.current.map((p) => (p.id === next.id ? next : p))
       setPages(pagesRef.current)
       if (save) markDirty(next.id)
+      return next
     },
     [markDirty],
   )
@@ -541,8 +607,8 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       if (!prev) return
       const routed = routeConnectors(pruneLinks(tagNew(prev, next, activeLayerRef.current)))
       const grown = nbRef.current?.kind === 'whiteboard' ? growBoard(routed) : routed
-      putPage(grown)
-      pushAction([{ pageId: next.id, before: prev, after: grown }])
+      const stored = putPage(grown, true, prev)
+      pushAction([{ pageId: next.id, before: prev, after: stored }])
     },
     [putPage, pushAction],
   )
@@ -550,7 +616,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const undo = useCallback(() => {
     const a = undoStack.current.pop()
     if (!a) return
-    for (const c of a) putPage(c.before)
+    for (const c of a) putPage(c.before, true, c.after)
     redoStack.current.push(a)
     setSelection(null)
     setHistoryTick((t) => t + 1)
@@ -558,7 +624,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const redo = useCallback(() => {
     const a = redoStack.current.pop()
     if (!a) return
-    for (const c of a) putPage(c.after)
+    for (const c of a) putPage(c.after, true, c.before)
     undoStack.current.push(a)
     setSelection(null)
     setHistoryTick((t) => t + 1)
@@ -593,8 +659,8 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
           if (!latest) continue
           if (needsOcr({ ...latest, ocr: res }, ocrLang)) continue // changed while reading; go again
           const next = { ...latest, ocr: res }
-          putPage(next, false)
-          await store.putPages([next])
+          const stored = putPage(next, false)
+          await store.putPages([stored], seenStrokes.current)
         }
       } finally {
         ocrRunning.current = false
@@ -1262,10 +1328,40 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   }
 
   // ---------- pointer handling ----------
+  /** The pen came down while touches were in progress: those were the writing hand, so undo what they started. */
+  const dropTouches = () => {
+    if (!touches.current.size) return
+    const ids = [...touches.current.keys()]
+    for (const id of ids) palm.current.ignore(id)
+    touches.current.clear()
+    const g = gesture.current
+    if (!g) return
+    if (g.kind === 'pinch') {
+      gesture.current = null
+      setZoom(g.startZoom)
+      return
+    }
+    if (!ids.includes(g.pointerId)) return
+    if (g.kind === 'pan') {
+      gesture.current = null
+      const sc = scrollerRef.current
+      if (sc && g.touch && g.sx !== undefined && g.sy !== undefined) {
+        sc.scrollLeft = g.sx
+        sc.scrollTop = g.sy
+      }
+      return
+    }
+    endGesture({ pointerId: g.pointerId, pointerType: 'touch', clientX: 0, clientY: 0 } as React.PointerEvent, true)
+    gesture.current = null
+  }
+
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return
     const target = e.target as HTMLElement
     if (target.closest('textarea, .toolbar, .sel-bar')) return
+    // Palm rejection: a hand resting on the screen while writing never draws, pans or zooms.
+    if (palm.current.down(e)) return
+    if (e.pointerType === 'pen') dropTouches()
     const scroller = scrollerRef.current!
     if (e.pointerType === 'pen' && !stylusOnly && !loadPref('stylusAutoSet', false)) {
       setStylusOnly(true)
@@ -1278,7 +1374,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         const g = gesture.current
         if (g?.kind === 'draw' || g?.kind === 'shape' || g?.kind === 'lasso') clearLive(g.pageId)
         if (g?.kind === 'draw') window.clearTimeout(g.holdTimer)
-        if ((g?.kind === 'move' || g?.kind === 'scale' || g?.kind === 'rotate') && g.base) putPage(g.base, false)
+        if ((g?.kind === 'move' || g?.kind === 'scale' || g?.kind === 'rotate') && g.base) putPage(g.base, false, g.base)
         if (g?.kind === 'pinch') {
           g.fingers = Math.max(g.fingers, touches.current.size)
           return
@@ -1300,7 +1396,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     if (editingText) (document.activeElement as HTMLElement | null)?.blur?.()
     scroller.setPointerCapture(e.pointerId)
     if (wantsPan) {
-      gesture.current = { kind: 'pan', pointerId: e.pointerId, x: e.clientX, y: e.clientY }
+      gesture.current = { kind: 'pan', pointerId: e.pointerId, x: e.clientX, y: e.clientY, sx: scroller.scrollLeft, sy: scroller.scrollTop, touch: e.pointerType === 'touch' }
       return
     }
     if (eyedrop.current || spaceMode) {
@@ -1457,6 +1553,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   }
 
   const onPointerMove = (e: React.PointerEvent) => {
+    if (palm.current.move(e)) return
     const g = gesture.current
     if (e.pointerType === 'touch' && touches.current.has(e.pointerId)) touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     if (!g) {
@@ -1568,12 +1665,12 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         }
       }
       g.t = { dx, dy, scale: 1, ox: 0, oy: 0 }
-      putPage(routeConnectors(applyTransform(g.base, sel, g.t)), false)
+      putPage(routeConnectors(applyTransform(g.base, sel, g.t)), false, g.base)
       return
     }
     if (g.kind === 'space') {
       g.dy = y - g.y0
-      putPage(shiftBelow(g.base, g.y0, g.dy), false)
+      putPage(shiftBelow(g.base, g.y0, g.dy), false, g.base)
       const lc = liveCtx(g.pageId)
       if (lc) {
         lc.ctx.fillStyle = 'rgba(31,111,98,0.08)'
@@ -1599,7 +1696,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         if (Math.abs(deg - near) < 4) deg = near
       }
       g.t = { dx: 0, dy: 0, scale: 1, ox: g.cx, oy: g.cy, rot: deg }
-      putPage(routeConnectors(applyTransform(g.base, selRef.current!, g.t)), false)
+      putPage(routeConnectors(applyTransform(g.base, selRef.current!, g.t)), false, g.base)
       return
     }
     if (g.kind === 'scale') {
@@ -1611,7 +1708,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       const cy = g.corner.includes('n') ? b.y : b.y + b.h
       const k = Math.max(0.1, Math.max(Math.abs(x - ox) / Math.max(1, Math.abs(cx - ox)), Math.abs(y - oy) / Math.max(1, Math.abs(cy - oy))))
       g.t = { dx: 0, dy: 0, scale: k, ox, oy }
-      putPage(routeConnectors(applyTransform(g.base, selRef.current!, g.t)), false)
+      putPage(routeConnectors(applyTransform(g.base, selRef.current!, g.t)), false, g.base)
       return
     }
     if (g.kind === 'shape') {
@@ -1640,6 +1737,11 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       const tail = predicted.map((ev) => [...toPage(g.pageId, ev.clientX, ev.clientY), g.stroke.pressure ? ev.pressure || 0.5 : 0.5] as Point)
       drawStroke(lc.ctx, tail.length ? { ...g.stroke, points: [...g.stroke.points, ...tail] } : g.stroke, true, lc.dark)
     }
+  }
+
+  const onPointerEnd = (e: React.PointerEvent, cancelled: boolean) => {
+    if (palm.current.up(e)) return
+    endGesture(e, cancelled)
   }
 
   const endGesture = (e: React.PointerEvent, cancelled: boolean) => {
@@ -1729,7 +1831,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         clearLive(g.pageId)
         setSpaceMode(false)
         if (cancelled || Math.abs(g.dy) < 2) {
-          putPage(g.base, false)
+          putPage(g.base, false, g.base)
           return
         }
         commit(shiftBelow(g.base, g.y0, g.dy), g.base)
@@ -1759,7 +1861,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         const sel = selRef.current
         if (!sel) return
         if (cancelled) {
-          putPage(g.base, false)
+          putPage(g.base, false, g.base)
           return
         }
         const dest = pageAt(e.clientX, e.clientY)
@@ -1772,8 +1874,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
           const clip = takeSelection(moved, sel)
           const destPage = getPage(dest)!
           const [nextDest, newSel] = addClip(destPage, clip, (src.left - dst.left) / z, (src.top - dst.top) / z)
-          const nextSrc = removeSelection(g.base, sel)
-          putPage(nextSrc)
+          const nextSrc = putPage(removeSelection(g.base, sel), true, g.base)
           putPage(nextDest)
           pushAction([
             { pageId: g.pageId, before: g.base, after: nextSrc },
@@ -1793,7 +1894,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       case 'scale': {
         const page = getPage(g.pageId)!
         if (cancelled) {
-          putPage(g.base, false)
+          putPage(g.base, false, g.base)
           return
         }
         putPage(page)
@@ -2493,11 +2594,11 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
           {readOnly && <div className="present-hint">Read-only · tap the eye to edit again</div>}
           <div
             className={`scroller tool-${tool} ${horizontal ? 'horizontal' : ''} ${eyedropOn ? 'eyedropping' : ''} ${spaceMode ? 'spacing' : ''}`}
-            ref={scrollerRef}
+            ref={scrollerEl}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
-            onPointerUp={(e) => endGesture(e, false)}
-            onPointerCancel={(e) => endGesture(e, true)}
+            onPointerUp={(e) => onPointerEnd(e, false)}
+            onPointerCancel={(e) => onPointerEnd(e, true)}
             onPointerLeave={() => {
               if (gesture.current?.kind === 'erase') return
               if (tool === 'eraser') clearAllLive()

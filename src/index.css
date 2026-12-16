@@ -175,7 +175,11 @@ input { font: inherit; color: inherit; }
 .size span { background: var(--ink); border-radius: 50%; display: block; }
 .size.on { background: var(--accent-soft); }
 
-.scroller { flex: 1; overflow: auto; touch-action: none; -webkit-touch-callout: none; padding: 120px 24px 80px; position: relative; }
+.scroller { flex: 1; overflow: auto; touch-action: none; -webkit-touch-callout: none; padding: 120px 24px 80px; position: relative;
+  user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+/* Pressing and holding on the notebook (a resting hand, a paused pencil) must not select or offer to copy anything. */
+.scroller *, .shared-page, .shared-page * { -webkit-touch-callout: none; }
+.scroller textarea, .scroller input, .scroller [contenteditable='true'] { user-select: text; -webkit-user-select: text; }
 .scroller.tool-hand { cursor: grab; }
 .scroller.tool-pen, .scroller.tool-highlighter { cursor: crosshair; }
 .scroller.tool-eraser { cursor: cell; }
@@ -541,7 +545,7 @@ textarea.text-input { width: 100%; resize: vertical; font: inherit; }
 .shared-title .muted { font-size: 12px; }
 .shared-body { position: relative; flex: 1; }
 .shared-pages { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 16px; }
-.shared-page { position: relative; background: #fff; box-shadow: var(--shadow); }
+.shared-page { position: relative; background: #fff; box-shadow: var(--shadow); user-select: none; -webkit-user-select: none; }
 .shared-empty { display: grid; place-items: center; align-content: center; gap: 8px; min-height: 100%; text-align: center; padding: 24px; }
 .shared-list { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
 .shared-row { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; }
@@ -557,7 +561,8 @@ textarea.text-input { width: 100%; resize: vertical; font: inherit; }
 .live-peers { display: flex; margin: 0 6px; }
 .live-peers span { display: grid; place-items: center; width: 26px; height: 26px; margin-left: -6px; border-radius: 50%; border: 2px solid var(--surface); color: #fff; font-size: 12px; font-weight: 800; }
 .live-peers span.more { background: var(--muted); }
-.shared-draw { position: absolute; inset: 0; z-index: 5; touch-action: none; cursor: crosshair; }
+.shared-draw { position: absolute; inset: 0; z-index: 5; touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+.shared-draw.pen-only { touch-action: pan-x pan-y pinch-zoom; }
 .shared-draw.erase { cursor: cell; }
 
 /* ---------- AI assistant ---------- */
