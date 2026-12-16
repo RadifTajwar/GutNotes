@@ -103,7 +103,14 @@ export function suppressPressAndHold(el: HTMLElement, allowNative: (e: TouchEven
   // still get their clicks.
   const surface = (e: TouchEvent) => {
     const t = e.target
-    if (!(t instanceof Element) || editable(t) || allowNative(e)) return
+    if (!(t instanceof Element) || editable(t)) return
+    // A moving Pencil is always writing: keep iPadOS (Scribble, scrolling) from taking the stroke,
+    // whatever is under it.
+    if (e.type === 'touchmove' && isStylusTouch(e)) {
+      if (e.cancelable) e.preventDefault()
+      return
+    }
+    if (allowNative(e)) return
     if (t === el || t.tagName === 'CANVAS' || t.classList.contains('page') || t.classList.contains('stack')) {
       if (e.cancelable) e.preventDefault()
     }
