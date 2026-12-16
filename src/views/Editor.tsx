@@ -29,6 +29,9 @@ import { onPushed, syncNow } from '../lib/sync'
 import { AudioPanel, CardEditor, Recorder, StudyDialog, TabStrip, TimeKeeper, readPosition, savePosition, type Playback } from './Widgets'
 import { renderPage } from '../lib/render'
 import { ThemeSwitch } from '../components/ThemeSwitch'
+import { COMPACT, PHONE, useMedia } from '../lib/media'
+import { getTheme, setTheme } from '../lib/theme'
+import { IconMoon, IconSun, IconMonitor } from '../components/Icons'
 import { FindBar } from './FindBar'
 import {
   ElementsPanel, nearRuler, normalizeClip, saveElement, snapToRuler, StickyLayer, STICKY_COLORS, TapeLayer, Ruler, ZoomWindow,
@@ -257,6 +260,8 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   }, [tool, pages])
   const [settings, setSettings] = useState<ToolSettings>(() => ({ ...DEFAULT_SETTINGS, ...loadPref('tools', {}) }))
   const [zoom, setZoom] = useState(() => loadPref('zoom', 0))
+  const compact = useMedia(COMPACT)
+  const phone = useMedia(PHONE)
   const [stylusOnly, setStylusOnly] = useState(() => loadPref('stylusOnly', false))
   const [currentPage, setCurrentPage] = useState(0)
   const [, setHistoryTick] = useState(0)
@@ -2402,6 +2407,28 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const dragging = gesture.current?.kind === 'move' || gesture.current?.kind === 'scale' || gesture.current?.kind === 'rotate'
   const maxW = pages.reduce((m, p) => Math.max(m, pageW(p)), PAGE_W)
   const linksLive = tool === 'hand' || tool === 'lasso'
+  const themeNow = getTheme()
+  const ThemeIcon = themeNow === 'dark' ? IconMoon : themeNow === 'light' ? IconSun : IconMonitor
+  // Tablets and phones keep the essentials in the top bar and move the rest into More.
+  const compactItems = !compact
+    ? []
+    : [
+        ...(phone ? [{ label: stylusOnly ? 'Stylus only: on' : 'Stylus only: off', on: stylusOnly, icon: <IconStylus width={18} height={18} />, onSelect: () => setStylusOnly((v) => !v) }] : []),
+        ...(phone ? [{ label: 'AI assistant', on: aiOpen, icon: <IconSparkle width={18} height={18} />, onSelect: () => (aiOpen ? setAiOpen(false) : openAi(selection ? 'selection' : 'ask')) }] : []),
+        { label: openComments ? `Comments (${openComments})` : 'Comments', on: commentsOpen, icon: <IconComment width={18} height={18} />, onSelect: () => (setCommentsOpen((v) => !v), setPlacingComment(false), setAiOpen(false)) },
+        { label: 'Find in notebook', on: findOpen, icon: <IconSearch width={18} height={18} />, onSelect: () => setFindOpen((v) => !v) },
+        { label: recStart ? 'Recording audio' : 'Audio recordings', on: audioOpen, icon: <IconMic width={18} height={18} />, onSelect: () => setAudioOpen((v) => !v) },
+        { label: 'Stopwatch and timer', on: timerOpen, icon: <IconTimer width={18} height={18} />, onSelect: () => setTimerOpen((v) => !v) },
+        { label: 'Read-only mode', on: readOnly, icon: <IconEye width={18} height={18} />, onSelect: () => setReadOnly((v) => !v) },
+        { label: 'Present', icon: <IconPresent width={18} height={18} />, onSelect: () => void togglePresent() },
+        { label: 'Zoom in', icon: <IconPlus width={18} height={18} />, onSelect: () => zoomTo(zoom * 1.2) },
+        { label: 'Zoom out', icon: <IconMinus width={18} height={18} />, onSelect: () => zoomTo(zoom / 1.2) },
+        {
+          label: themeNow === 'dark' ? 'Appearance: Dark' : themeNow === 'light' ? 'Appearance: Light' : 'Appearance: Match system',
+          icon: <ThemeIcon width={18} height={18} />,
+          onSelect: () => setTheme(themeNow === 'light' ? 'dark' : themeNow === 'dark' ? 'system' : 'light'),
+        },
+      ]
 
   return (
     <div className={`editor ${presenting ? 'presenting' : ''} ${readOnly ? 'read-only' : ''}`} ref={editorRef}>
@@ -2434,8 +2461,8 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         <button className="icon-btn" aria-label={tr('Redo')} disabled={!redoStack.current.length} onClick={redo}>
           <IconRedo />
         </button>
-        <div className="divider" />
-        <div className="zoom">
+        {!compact && <div className="divider" />}
+        {!compact && <div className="zoom">
           <button className="icon-btn" aria-label={tr('Zoom out')} onClick={() => zoomTo(zoom / 1.2)}>
             <IconMinus />
           </button>
@@ -2443,16 +2470,22 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
           <button className="icon-btn" aria-label={tr('Zoom in')} onClick={() => zoomTo(zoom * 1.2)}>
             <IconPlus />
           </button>
-        </div>
-        <div className="divider" />
-        <button
+        </div>}
+        {!compact && <div className="divider" />}
+        {!phone && <button
           className={`icon-btn ${stylusOnly ? 'on' : ''}`}
           aria-label={tr('Draw with stylus only')}
           title={stylusOnly ? 'Stylus only: fingers scroll and zoom' : 'Fingers and stylus both draw'}
           onClick={() => setStylusOnly((v) => !v)}
         >
           <IconStylus />
-        </button>
+        </button>}
+        {compact && !!recStart && (
+          <button className="icon-btn recording" aria-label={tr('Recording audio')} onClick={() => setAudioOpen((v) => !v)}>
+            <IconMic />
+          </button>
+        )}
+        {!compact && <>
         <button
           className={`icon-btn ${audioOpen ? 'on' : ''} ${recStart ? 'recording' : ''}`}
           aria-label={recStart ? 'Recording audio' : 'Audio recordings'}
@@ -2476,10 +2509,11 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         <button className="icon-btn" aria-label={tr('Present')} title={tr('Present full screen with a laser pointer')} onClick={() => void togglePresent()}>
           <IconPresent />
         </button>
+        </>}
         <button className="icon-btn" aria-label={tr('Share')} title={tr('Share a view link')} onClick={() => setShareOpen(true)}>
           <IconShare />
         </button>
-        <button
+        {!compact && <button
           className={`icon-btn ${commentsOpen ? 'on' : ''}`}
           aria-label={tr('Comments')}
           title={tr('Comments')}
@@ -2487,28 +2521,33 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         >
           <IconComment />
           {openComments > 0 && <span className="badge">{openComments}</span>}
-        </button>
-        <button className={`icon-btn ${aiOpen ? 'on' : ''}`} aria-label={tr('AI assistant')} title={tr('AI: ask, summarize, quiz, mind map')} onClick={() => (aiOpen ? setAiOpen(false) : openAi(selection ? 'selection' : 'ask'))}>
+        </button>}
+        {!phone && <button className={`icon-btn ${aiOpen ? 'on' : ''}`} aria-label={tr('AI assistant')} title={tr('AI: ask, summarize, quiz, mind map')} onClick={() => (aiOpen ? setAiOpen(false) : openAi(selection ? 'selection' : 'ask'))}>
           <IconSparkle />
-        </button>
+        </button>}
+        {!compact && <>
         <button className={`icon-btn ${findOpen ? 'on' : ''}`} aria-label={tr('Find in notebook')} title={tr('Find (Ctrl/Cmd+F)')} onClick={() => setFindOpen((v) => !v)}>
           <IconSearch />
         </button>
         <ThemeSwitch />
+        </>}
         <LivePeers live={live} />
         <span className="page-count">{nb?.kind === 'whiteboard' ? tr('Whiteboard') : pages.length ? `${currentPage + 1} / ${pages.length}` : ''}</span>
         <div className="new-wrap">
-          <button className="icon-btn" aria-label={tr('More')} onClick={() => setPagesMenu((v) => !v)}>
+          <button className={`icon-btn ${pagesMenu ? 'on' : ''}`} aria-label={tr('More')} aria-haspopup="menu" aria-expanded={pagesMenu} onClick={() => setPagesMenu((v) => !v)}>
             <IconMore />
+            {compact && openComments > 0 && <span className="badge">{openComments}</span>}
           </button>
           {pagesMenu && (
             <Menu
+              className="ed-menu"
               onClose={() => setPagesMenu(false)}
               items={[
+                ...compactItems,
                 ...(nb?.kind === 'whiteboard'
                   ? []
                   : [
-                      { label: 'Add page after this one', onSelect: addPage },
+                      { sep: compact, label: 'Add page after this one', onSelect: addPage },
                       { label: 'Insert PDF pages…', onSelect: () => pdfInput.current?.click() },
                     ]),
                 { label: 'Paper, size and template…', onSelect: () => setTemplateDialog(true) },

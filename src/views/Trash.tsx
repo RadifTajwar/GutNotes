@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { t as tr } from '../lib/i18n'
 import * as store from '../lib/db'
-import { go } from '../lib/router'
 import type { Notebook } from '../lib/types'
 import { Modal } from '../components/Modal'
-import { IconBack } from '../components/Icons'
 import { pruneFiles } from '../lib/importers'
+import { AppNav, openSection } from '../components/AppNav'
+import { useAuth } from '../lib/auth'
 
 const KEEP_DAYS = 30
 const DAY = 86_400_000
@@ -18,6 +18,7 @@ export async function purgeOldTrash() {
 }
 
 export function Trash() {
+  const auth = useAuth()
   const [items, setItems] = useState<Notebook[]>([])
   const [confirm, setConfirm] = useState<Notebook | 'all' | null>(null)
   const load = useCallback(async () => {
@@ -42,11 +43,11 @@ export function Trash() {
   }
 
   return (
-    <div className="library">
+    <div className="app-shell">
+    <AppNav active="trash" signedIn={auth.status === 'signedIn'} onSelect={openSection} />
+    <div className="library app-main">
       <header className="lib-header">
-        <button className="icon-btn" aria-label={tr('Back to library')} onClick={() => go.library()}>
-          <IconBack />
-        </button>
+        <h1 className="lib-title trash-title">{tr('Trash')}</h1>
         <div className="spacer" />
         {items.length > 0 && (
           <button className="btn danger" onClick={() => setConfirm('all')}>
@@ -54,9 +55,7 @@ export function Trash() {
           </button>
         )}
       </header>
-      <nav className="crumbs">
-        <button className="current">{tr('Trash')}</button>
-      </nav>
+      {items.length > 0 && <p className="lib-note">{tr('Deleted notebooks stay here for {n} days, then they’re removed for good.', { n: KEEP_DAYS })}</p>}
       {items.length === 0 ? (
         <div className="empty">
           <p>The trash is empty. Deleted notebooks stay here for {KEEP_DAYS} days.</p>
@@ -113,6 +112,7 @@ export function Trash() {
           </p>
         </Modal>
       )}
+    </div>
     </div>
   )
 }
