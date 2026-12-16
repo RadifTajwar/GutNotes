@@ -6,7 +6,7 @@ import {
 } from '../components/Icons'
 import { TAPE_COLORS } from './Extras'
 import { addFont, listFonts } from '../lib/fonts'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Menu, Modal } from '../components/Modal'
 import { FONTS } from './Overlays'
 
@@ -122,6 +122,7 @@ export function Toolbar(props: {
   const [fonts, setFonts] = useState(listFonts)
   const [fontInput, setFontInput] = useState<HTMLInputElement | null>(null)
   const [menu, setMenu] = useState(false)
+  const optionsBtn = useRef<HTMLButtonElement>(null)
   const [customize, setCustomize] = useState(false)
   const [penOpts, setPenOpts] = useState(false)
   const hide = (label: string) => s.hiddenTools.includes(label.replace(/ \(.*\)$/, ''))
@@ -166,18 +167,19 @@ export function Toolbar(props: {
         <ToolBtn hidden={hide("Zoom window")} label="Zoom window" on={props.zoomWindow} onClick={props.onZoomWindow}><IconZoomWindow /></ToolBtn>
       </div>
       <div className="new-wrap tb-options">
-        <button className="tool" aria-label={tr('Toolbar options')} title={tr('Toolbar options')} onClick={() => setMenu((v) => !v)}>
+        <button ref={optionsBtn} className={`tool ${menu ? 'open' : ''}`} aria-label={tr('Toolbar options')} title={tr('Toolbar options')} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>
           ⋮
         </button>
         {menu && (
           <Menu
+            anchor={optionsBtn.current}
             onClose={() => setMenu(false)}
             items={[
-              { label: 'Toolbar at the top', onSelect: () => set({ toolbarPos: 'top' }) },
-              { label: 'Toolbar at the bottom', onSelect: () => set({ toolbarPos: 'bottom' }) },
-              { label: 'Toolbar on the left', onSelect: () => set({ toolbarPos: 'left' }) },
+              { label: 'Toolbar at the top', on: s.toolbarPos === 'top', onSelect: () => set({ toolbarPos: 'top' }) },
+              { label: 'Toolbar at the bottom', on: s.toolbarPos === 'bottom', onSelect: () => set({ toolbarPos: 'bottom' }) },
+              { label: 'Toolbar on the left', on: s.toolbarPos === 'left', onSelect: () => set({ toolbarPos: 'left' }) },
               { label: 'Hide toolbar (\\)', onSelect: () => set({ toolbarHidden: true }) },
-              { label: 'Choose tools…', onSelect: () => setCustomize(true) },
+              { sep: true, label: 'Choose tools…', onSelect: () => setCustomize(true) },
             ]}
           />
         )}
