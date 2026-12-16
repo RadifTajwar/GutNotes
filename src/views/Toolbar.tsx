@@ -41,6 +41,8 @@ export interface ToolSettings {
   penWidth: number | null
   /** Hand-drawn lines and shapes straighten as soon as they're drawn. */
   autoShapes: boolean
+  /** Scribbling back and forth over ink erases it. Off by default: fast, small handwriting can look like a scribble. */
+  scribbleErase: boolean
   /** Colours saved from the colour picker, shared by pen, highlighter and text. */
   myColors: string[]
   /** After erasing, switch back to the tool used before the eraser. */
@@ -79,6 +81,7 @@ export const DEFAULT_SETTINGS: ToolSettings = {
   penStab: null,
   penWidth: null,
   autoShapes: false,
+  scribbleErase: false,
   myColors: [],
   eraserReturn: false,
   textAlign: 'left',
@@ -171,7 +174,7 @@ export function Toolbar(props: {
             <option value="pencil">{tr('Pencil')}</option>
           </select>
           <button
-            className={`size ${penOpts || s.penDash !== 'solid' || s.penWidth || s.penThin !== null || s.penStab !== null || s.autoShapes ? 'on' : ''}`}
+            className={`size ${penOpts || s.penDash !== 'solid' || s.penWidth || s.penThin !== null || s.penStab !== null || s.autoShapes || s.scribbleErase ? 'on' : ''}`}
             title={tr('Pen settings')}
             aria-label={tr('Pen settings')}
             onClick={() => setPenOpts((v) => !v)}
@@ -206,6 +209,9 @@ export function Toolbar(props: {
               </label>
               <label className="check">
                 <input type="checkbox" checked={s.autoShapes} onChange={(e) => set({ autoShapes: e.target.checked })} /> {tr('Straighten lines and shapes automatically')}
+              </label>
+              <label className="check">
+                <input type="checkbox" checked={s.scribbleErase} onChange={(e) => set({ scribbleErase: e.target.checked })} /> {tr('Scribble over ink to erase it')}
               </label>
               <button className="btn" onClick={() => set({ penWidth: null, penThin: null, penStab: null })}>
                 {tr('Reset')}
