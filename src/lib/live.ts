@@ -17,9 +17,10 @@ export interface LiveHandlers {
 /**
  * Joins a notebook's live room (if the server has a relay configured and the
  * notebook is shared): presence, cursors and ink as it's drawn. Reconnects
- * with backoff. Returns null-ish state when live isn't available.
+ * with backoff. Returns null-ish state when live isn't available. Change
+ * `rejoin` to ask for a new ticket, e.g. after the notebook was just shared.
  */
-export function useLive(notebookId: string | undefined, token: string | undefined, handlers: LiveHandlers) {
+export function useLive(notebookId: string | undefined, token: string | undefined, handlers: LiveHandlers, rejoin = 0) {
   const [peers, setPeers] = useState<Peer[]>([])
   const [cursors, setCursors] = useState<Record<string, RemoteCursor>>({})
   const [me, setMe] = useState<Peer | null>(null)
@@ -91,7 +92,7 @@ export function useLive(notebookId: string | undefined, token: string | undefine
       ws.current?.close()
       ws.current = null
     }
-  }, [notebookId, token])
+  }, [notebookId, token, rejoin])
 
   const send = (msg: object) => {
     const s = ws.current

@@ -306,6 +306,8 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   }, [settings.textAlign, settings.textList])
   const [findOpen, setFindOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
+  // Bumped when the share dialog closes, so sharing (or unsharing) joins or leaves the live room without a reload.
+  const [shareRev, setShareRev] = useState(0)
   const [commentsOpen, setCommentsOpen] = useState(false)
   const [placingComment, setPlacingComment] = useState(false)
   const [activeComment, setActiveComment] = useState<string | null>(null)
@@ -326,7 +328,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       setPages(pagesRef.current)
     },
     onChanged: () => void syncNow(),
-  })
+  }, shareRev)
   const liveRef = useRef(live)
   liveRef.current = live
   useEffect(() => onPushed(() => liveRef.current.sendChanged()), [])
@@ -2822,7 +2824,13 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         pickNotebook.onPick(n)
       }} />}
       {prompt && <PromptDialog {...prompt} onClose={() => setPrompt(null)} />}
-      {shareOpen && nb && <ShareDialog nb={nb} onClose={() => setShareOpen(false)} />}
+      {shareOpen && nb && <ShareDialog
+          nb={nb}
+          onClose={() => {
+            setShareOpen(false)
+            setShareRev((n) => n + 1)
+          }}
+        />}
       {commentDraft && (
         <CommentPrompt
           onClose={() => setCommentDraft(null)}
