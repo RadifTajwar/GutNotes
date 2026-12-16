@@ -13,6 +13,7 @@ import { drawStroke, hitsStroke } from '../lib/ink'
 import { newId } from '../lib/id'
 import type { Stroke } from '../lib/types'
 import { isStylusTouch, PalmGuard, suppressPressAndHold } from '../lib/palm'
+import { StrokeInput, type InkPoint } from '../lib/penstroke'
 
 interface SharedNotebook {
   notebook: { id: string; title: string; cover?: string }
@@ -46,8 +47,7 @@ function DrawLayer(props: {
   onErase: (ids: string[]) => void
 }) {
   const ref = useRef<HTMLCanvasElement>(null)
-  const pts = useRef<[number, number, number][] | null>(null)
-  const owner = useRef<number | null>(null)
+  const input = useRef(new StrokeInput())
   const { page, zoom, mode, palm } = props
   const pos = (e: React.PointerEvent) => {
     const r = e.currentTarget.getBoundingClientRect()
@@ -56,6 +56,14 @@ function DrawLayer(props: {
   const pressured = useRef(false)
   const stroke = (points: [number, number, number][]): Stroke => ({ id: newId(), tool: 'pen', color: props.color, size: 2.5, pressure: pressured.current, points, t: Date.now() })
   const pressure = (e: React.PointerEvent) => (e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.5)
+  const save = (p: InkPoint[]) => props.onStroke(stroke(p.length === 1 ? [p[0], [p[0][0] + 0.1, p[0][1] + 0.1, p[0][2]]] : p))
+  const capture = (e: React.PointerEvent) => {
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId)
+    } catch {
+      // The pointer is already gone (Safari cancelled it); the stroke still counts.
+    }
+  }
   const redraw = () => {
     const c = ref.current
     if (!c) return
@@ -64,7 +72,7 @@ function DrawLayer(props: {
     c.height = c.clientHeight * dpr
     const ctx = c.getContext('2d')!
     ctx.setTransform(zoom * dpr, 0, 0, zoom * dpr, 0, 0)
-    if (pts.current) drawStroke(ctx, stroke(pts.current), true)
+    if (input.current.pts) drawStroke(ctx, stroke(input.current.pts), true)
   }
   const erase = (x: number, y: number) => {
     const ids = page.strokes.filter((s) => hitsStroke(s, x, y, 8 / zoom + 4)).map((s) => s.id)
@@ -79,44 +87,46 @@ function DrawLayer(props: {
         if (mode === 'off' || e.button !== 0) return
         // Palm rejection: with a pen in use, the hand on the glass never draws.
         if (palm.down(e) || (e.pointerType === 'touch' && props.penOnly)) return
-        if (e.pointerType === 'pen') {
-          props.onPen()
-          if (owner.current !== null && owner.current !== e.pointerId) {
-            // A touch stroke was in progress: it was the palm. Drop it.
-            pts.current = null
-            redraw()
-          }
-        } else if (owner.current !== null) return
-        owner.current = e.pointerId
-        e.currentTarget.setPointerCapture(e.pointerId)
+        if (e.pointerType === 'pen') props.onPen()
         const [x, y] = pos(e)
+        const { started, finished } = input.current.down(e, [x, y, pressure(e)], mode !== 'erase')
+        if (finished) save(finished)
+        if (!started) return
+        capture(e)
         if (mode === 'erase') return erase(x, y)
         pressured.current = e.pointerType === 'pen' && e.pressure > 0
-        pts.current = [[x, y, pressure(e)]]
+        redraw()
       }}
       onPointerMove={(e) => {
         if (palm.move(e)) return
         const [x, y] = pos(e)
         if (e.pointerType !== 'touch') props.live.sendCursor(page.id, x, y)
-        if (owner.current !== e.pointerId) return
-        if (mode === 'erase' && e.buttons) return erase(x, y)
-        if (!pts.current) return
-        pts.current.push([x, y, pressure(e)])
-        redraw()
+        if (mode === 'off') return
+        if (mode === 'erase') {
+          if (input.current.owner === e.pointerId && e.buttons) erase(x, y)
+          return
+        }
+        const r = input.current.move(e, [x, y, pressure(e)])
+        if (r === 'started') {
+          // Safari lost this stroke's pointerdown: start it here.
+          props.onPen()
+          capture(e)
+          pressured.current = e.pressure > 0
+        }
+        if (r) redraw()
       }}
       onPointerUp={(e) => {
-        if (palm.up(e) || owner.current !== e.pointerId) return
-        owner.current = null
-        const p = pts.current
-        pts.current = null
+        if (palm.up(e)) return
+        const p = input.current.end(e, false)
         redraw()
-        if (p && p.length) props.onStroke(stroke(p.length === 1 ? [p[0], [p[0][0] + 0.1, p[0][1] + 0.1, p[0][2]]] : p))
+        if (p) save(p)
       }}
       onPointerCancel={(e) => {
-        if (palm.up(e) || owner.current !== e.pointerId) return
-        owner.current = null
-        pts.current = null
+        if (palm.up(e)) return
+        // A cancelled pen stroke is kept (iPad Safari cancels fast Pencil strokes); a cancelled touch is dropped.
+        const p = input.current.end(e, true)
         redraw()
+        if (p) save(p)
       }}
       onPointerLeave={() => props.live.sendCursor(null)}
     />

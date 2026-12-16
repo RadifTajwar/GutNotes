@@ -24,6 +24,7 @@ import { CommentPins, CommentPrompt, CommentsPanel, LiveCursors, LivePeers, Shar
 import { useLive } from '../lib/live'
 import { rebasePage } from '../lib/rebase'
 import { PalmGuard, suppressPressAndHold } from '../lib/palm'
+import { keepsInkOnCancel, missedPenDown, type LastEnd } from '../lib/penstroke'
 import { onPushed, syncNow } from '../lib/sync'
 import { AudioPanel, CardEditor, Recorder, StudyDialog, TabStrip, TimeKeeper, readPosition, savePosition, type Playback } from './Widgets'
 import { renderPage } from '../lib/render'
@@ -403,6 +404,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const gesture = useRef<Gesture>(null)
   const touches = useRef(new Map<number, { x: number; y: number }>())
   const palm = useRef(new PalmGuard())
+  const lastEnd = useRef<LastEnd | null>(null)
   const lastMultiTap = useRef<{ fingers: number; at: number } | null>(null)
   const anchor = useRef<{ sx: number; sy: number; screenX: number; screenY: number } | null>(null)
   const dirty = useRef(new Set<string>())
@@ -1361,7 +1363,12 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     if (target.closest('textarea, .toolbar, .sel-bar')) return
     // Palm rejection: a hand resting on the screen while writing never draws, pans or zooms.
     if (palm.current.down(e)) return
-    if (e.pointerType === 'pen') dropTouches()
+    if (e.pointerType === 'pen') {
+      dropTouches()
+      // iPad Safari sometimes never sends the last stroke's pointerup when writing fast: keep that stroke.
+      const open = gesture.current
+      if (open?.kind === 'draw' && open.pointerId !== e.pointerId) endGesture({ pointerId: open.pointerId, pointerType: 'pen', clientX: 0, clientY: 0 } as React.PointerEvent, false)
+    }
     const scroller = scrollerRef.current!
     if (e.pointerType === 'pen' && !stylusOnly && !loadPref('stylusAutoSet', false)) {
       setStylusOnly(true)
@@ -1394,7 +1401,11 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     const wantsPan =
       ((readOnly || presenting) && tool !== 'laser') || tool === 'hand' || spaceDown.current || (e.pointerType === 'mouse' && e.button === 1) || (e.pointerType === 'touch' && stylusOnly)
     if (editingText) (document.activeElement as HTMLElement | null)?.blur?.()
-    scroller.setPointerCapture(e.pointerId)
+    try {
+      scroller.setPointerCapture(e.pointerId)
+    } catch {
+      // Safari already took the pointer away; the stroke still counts.
+    }
     if (wantsPan) {
       gesture.current = { kind: 'pan', pointerId: e.pointerId, x: e.clientX, y: e.clientY, sx: scroller.scrollLeft, sy: scroller.scrollTop, touch: e.pointerType === 'touch' }
       return
@@ -1554,6 +1565,11 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
 
   const onPointerMove = (e: React.PointerEvent) => {
     if (palm.current.move(e)) return
+    if (!gesture.current && !readOnly && !presenting && (tool === 'pen' || tool === 'highlighter') && missedPenDown(e, false, lastEnd.current)) {
+      // iPad Safari lost this Pencil stroke's pointerdown (fast writing): start the stroke here.
+      onPointerDown(e)
+      return
+    }
     const g = gesture.current
     if (e.pointerType === 'touch' && touches.current.has(e.pointerId)) touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     if (!g) {
@@ -1741,6 +1757,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
 
   const onPointerEnd = (e: React.PointerEvent, cancelled: boolean) => {
     if (palm.current.up(e)) return
+    lastEnd.current = { pointerId: e.pointerId, at: performance.now() }
     endGesture(e, cancelled)
   }
 
@@ -1769,7 +1786,8 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       case 'draw': {
         window.clearTimeout(g.holdTimer)
         clearLive(g.pageId)
-        if (cancelled) return
+        // A cancelled Pencil stroke is kept: iPad Safari cancels fast, short strokes (letters) it hands to Scribble.
+        if (cancelled && !keepsInkOnCancel(e)) return
         const page = getPage(g.pageId)
         if (!page) return
         if (g.stroke.tool === 'pen' && !g.snapped && !g.ruler && isScribble(g.stroke.points)) {
