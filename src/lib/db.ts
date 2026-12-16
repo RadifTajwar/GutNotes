@@ -247,22 +247,38 @@ export async function getPages(nb: Notebook) {
   return pages.filter((p): p is Page => !!p)
 }
 
-export async function putPages(pages: Page[]) {
+/**
+ * Saves pages. `seen` (page id → stroke ids) is the set of strokes the caller
+ * has ever had on screen for that page. When given, a stored stroke the caller
+ * never saw (it arrived from sync or a collaborator after the caller's copy was
+ * taken) is kept instead of being treated as erased. Returns the pages as saved.
+ */
+export async function putPages(pages: Page[], seen?: Map<string, Set<string>>) {
   const d = await db()
   const tx = d.transaction(['pages', 'outbox'], 'readwrite')
+  const saved: Page[] = []
   for (const p of pages) {
     // Remember which strokes were erased, so sync can tell "erased here"
     // from "drawn on another device".
     const prev = await tx.objectStore('pages').get(p.id)
     const ids = new Set(p.strokes.map((s) => s.id))
+    const known = seen?.get(p.id)
     const removed = new Set([...(prev?.removedStrokeIds ?? []), ...(p.removedStrokeIds ?? [])])
-    for (const s of prev?.strokes ?? []) removed.add(s.id)
+    const kept: Page['strokes'] = []
+    for (const s of prev?.strokes ?? []) {
+      if (ids.has(s.id)) continue
+      if (seen && !known?.has(s.id) && !removed.has(s.id)) kept.push(s)
+      else removed.add(s.id)
+    }
     for (const id of ids) removed.delete(id)
-    tx.objectStore('pages').put({ ...p, removedStrokeIds: [...removed] })
+    const out = { ...p, strokes: kept.length ? [...p.strokes, ...kept] : p.strokes, removedStrokeIds: [...removed] }
+    tx.objectStore('pages').put(out)
+    saved.push(out)
     track(tx, 'page', p.id)
   }
   await tx.done
   localListeners.forEach((fn) => fn())
+  return saved
 }
 
 export async function deletePage(id: string) {

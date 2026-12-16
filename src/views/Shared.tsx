@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../lib/api'
 import { initAuth, useAuth } from '../lib/auth'
 import { shareFiles } from '../lib/filesync'
@@ -12,6 +12,7 @@ import { useLive, type Live } from '../lib/live'
 import { drawStroke, hitsStroke } from '../lib/ink'
 import { newId } from '../lib/id'
 import type { Stroke } from '../lib/types'
+import { isStylusTouch, PalmGuard, suppressPressAndHold } from '../lib/palm'
 
 interface SharedNotebook {
   notebook: { id: string; title: string; cover?: string }
@@ -31,15 +32,30 @@ type DrawMode = 'off' | 'pen' | 'erase'
 const INKS = ['#1d1d1f', '#1f5fd6', '#d63a2f', '#1f8a4c']
 
 /** Lets people with an edit link write on a page with a simple pen, or erase strokes. */
-function DrawLayer(props: { page: Page; zoom: number; mode: DrawMode; color: string; live: Live; onStroke: (s: Stroke) => void; onErase: (ids: string[]) => void }) {
+function DrawLayer(props: {
+  page: Page
+  zoom: number
+  mode: DrawMode
+  color: string
+  live: Live
+  palm: PalmGuard
+  /** A pen has been used here: fingers scroll the page instead of drawing. */
+  penOnly: boolean
+  onPen: () => void
+  onStroke: (s: Stroke) => void
+  onErase: (ids: string[]) => void
+}) {
   const ref = useRef<HTMLCanvasElement>(null)
   const pts = useRef<[number, number, number][] | null>(null)
-  const { page, zoom, mode } = props
+  const owner = useRef<number | null>(null)
+  const { page, zoom, mode, palm } = props
   const pos = (e: React.PointerEvent) => {
     const r = e.currentTarget.getBoundingClientRect()
     return [(e.clientX - r.left) / zoom, (e.clientY - r.top) / zoom] as const
   }
-  const stroke = (points: [number, number, number][]): Stroke => ({ id: newId(), tool: 'pen', color: props.color, size: 2.5, pressure: false, points, t: Date.now() })
+  const pressured = useRef(false)
+  const stroke = (points: [number, number, number][]): Stroke => ({ id: newId(), tool: 'pen', color: props.color, size: 2.5, pressure: pressured.current, points, t: Date.now() })
+  const pressure = (e: React.PointerEvent) => (e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.5)
   const redraw = () => {
     const c = ref.current
     if (!c) return
@@ -57,28 +73,50 @@ function DrawLayer(props: { page: Page; zoom: number; mode: DrawMode; color: str
   return (
     <canvas
       ref={ref}
-      className={`shared-draw ${mode === 'erase' ? 'erase' : ''}`}
+      className={`shared-draw ${mode === 'erase' ? 'erase' : ''} ${props.penOnly ? 'pen-only' : ''}`}
       style={{ width: '100%', height: '100%', pointerEvents: mode === 'off' ? 'none' : 'auto' }}
       onPointerDown={(e) => {
         if (mode === 'off' || e.button !== 0) return
+        // Palm rejection: with a pen in use, the hand on the glass never draws.
+        if (palm.down(e) || (e.pointerType === 'touch' && props.penOnly)) return
+        if (e.pointerType === 'pen') {
+          props.onPen()
+          if (owner.current !== null && owner.current !== e.pointerId) {
+            // A touch stroke was in progress: it was the palm. Drop it.
+            pts.current = null
+            redraw()
+          }
+        } else if (owner.current !== null) return
+        owner.current = e.pointerId
         e.currentTarget.setPointerCapture(e.pointerId)
         const [x, y] = pos(e)
         if (mode === 'erase') return erase(x, y)
-        pts.current = [[x, y, 0.5]]
+        pressured.current = e.pointerType === 'pen' && e.pressure > 0
+        pts.current = [[x, y, pressure(e)]]
       }}
       onPointerMove={(e) => {
+        if (palm.move(e)) return
         const [x, y] = pos(e)
-        props.live.sendCursor(page.id, x, y)
+        if (e.pointerType !== 'touch') props.live.sendCursor(page.id, x, y)
+        if (owner.current !== e.pointerId) return
         if (mode === 'erase' && e.buttons) return erase(x, y)
         if (!pts.current) return
-        pts.current.push([x, y, 0.5])
+        pts.current.push([x, y, pressure(e)])
         redraw()
       }}
-      onPointerUp={() => {
+      onPointerUp={(e) => {
+        if (palm.up(e) || owner.current !== e.pointerId) return
+        owner.current = null
         const p = pts.current
         pts.current = null
         redraw()
-        if (p && p.length) props.onStroke(stroke(p.length === 1 ? [p[0], [p[0][0] + 0.1, p[0][1] + 0.1, 0.5]] : p))
+        if (p && p.length) props.onStroke(stroke(p.length === 1 ? [p[0], [p[0][0] + 0.1, p[0][1] + 0.1, p[0][2]]] : p))
+      }}
+      onPointerCancel={(e) => {
+        if (palm.up(e) || owner.current !== e.pointerId) return
+        owner.current = null
+        pts.current = null
+        redraw()
       }}
       onPointerLeave={() => props.live.sendCursor(null)}
     />
@@ -92,11 +130,14 @@ function SharedPage({ page, width, children, onCursor }: { page: Page; width: nu
     const el = ref.current
     if (!el) return
     let done = false
+    let stale = false
     const io = new IntersectionObserver(
       async ([e]) => {
         if (!e.isIntersecting || done) return
         done = true
         const c = await renderPage(page, zoom * (window.devicePixelRatio || 1))
+        // A newer copy of the page (more ink) may have finished drawing first; don't paint over it.
+        if (stale) return
         el.width = c.width
         el.height = c.height
         el.getContext('2d')!.drawImage(c, 0, 0)
@@ -104,7 +145,10 @@ function SharedPage({ page, width, children, onCursor }: { page: Page; width: nu
       { rootMargin: '400px' },
     )
     io.observe(el)
-    return () => io.disconnect()
+    return () => {
+      stale = true
+      io.disconnect()
+    }
   }, [page, zoom])
   return (
     <div
@@ -137,22 +181,64 @@ export function SharedView({ token }: { token: string }) {
   const [mode, setMode] = useState<DrawMode>('off')
   const [ink, setInk] = useState(INKS[0])
   const refetchTimer = useRef(0)
+  const [palm] = useState(() => new PalmGuard())
+  const [penOnly, setPenOnly] = useState(false)
   const changePage = (pageId: string, fn: (p: Page) => Page) =>
     setData((d) => (d ? { ...d, pages: d.pages.map((p) => (p.id === pageId ? fn(p) : p)) } : d))
+  /**
+   * Ink added or erased here or live by others in the last moments, which the
+   * server copy may not show yet (the save is still on its way). Reloading
+   * keeps it, so strokes don't vanish while two people write at once.
+   */
+  const recent = useRef({ adds: new Map<string, { pageId: string; stroke: Stroke; at: number }>(), erases: new Map<string, number>() })
+  const noteAdd = (pageId: string, stroke: Stroke) => recent.current.adds.set(stroke.id, { pageId, stroke, at: Date.now() })
+  const noteErase = (ids: string[]) => {
+    for (const id of ids) {
+      recent.current.adds.delete(id)
+      recent.current.erases.set(id, Date.now())
+    }
+  }
+  const withRecent = (fresh: SharedNotebook): SharedNotebook => {
+    const now = Date.now()
+    const { adds, erases } = recent.current
+    for (const [id, a] of adds) if (now - a.at > 30_000) adds.delete(id)
+    for (const [id, at] of erases) if (now - at > 30_000) erases.delete(id)
+    return {
+      ...fresh,
+      pages: fresh.pages.map((p) => {
+        const have = new Set(p.strokes.map((x) => x.id))
+        const gone = new Set(p.removedStrokeIds ?? [])
+        const extra = [...adds.values()].filter((a) => a.pageId === p.id && !have.has(a.stroke.id) && !gone.has(a.stroke.id)).map((a) => a.stroke)
+        const strokes = p.strokes.filter((x) => !erases.has(x.id))
+        return extra.length || strokes.length !== p.strokes.length ? { ...p, strokes: [...strokes, ...extra] } : p
+      }),
+    }
+  }
   const refetch = () => {
     window.clearTimeout(refetchTimer.current)
     refetchTimer.current = window.setTimeout(() => {
       api<SharedNotebook>(`/share/${encodeURIComponent(token)}`)
-        .then((fresh) => setData(fresh))
+        .then((fresh) => setData(withRecent(fresh)))
         .catch(() => {})
     }, 400)
   }
+  // No text selection, callout or context menu from pressing and holding on a page. Fingers still scroll.
+  const unhold = useRef<(() => void) | null>(null)
+  const pagesEl = useCallback((el: HTMLDivElement | null) => {
+    unhold.current?.()
+    unhold.current = el ? suppressPressAndHold(el, (e) => !isStylusTouch(e)) : null
+  }, [])
   const live = useLive(data?.notebook.id, token, {
     onInk: (pageId, st) => {
       const stroke = st as Stroke
-      if (stroke?.id) changePage(pageId, (p) => (p.strokes.some((x) => x.id === stroke.id) ? p : { ...p, strokes: [...p.strokes, stroke] }))
+      if (!stroke?.id) return
+      noteAdd(pageId, stroke)
+      changePage(pageId, (p) => (p.strokes.some((x) => x.id === stroke.id) ? p : { ...p, strokes: [...p.strokes, stroke] }))
     },
-    onErase: (pageId, ids) => changePage(pageId, (p) => ({ ...p, strokes: p.strokes.filter((x) => !ids.includes(x.id)) })),
+    onErase: (pageId, ids) => {
+      noteErase(ids)
+      changePage(pageId, (p) => ({ ...p, strokes: p.strokes.filter((x) => !ids.includes(x.id)) }))
+    },
     onChanged: refetch,
   })
   // Without a live relay, look for the owner's changes every few seconds.
@@ -163,6 +249,7 @@ export function SharedView({ token }: { token: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [!!data, live.connected])
   const addStroke = (pageId: string, stroke: Stroke) => {
+    noteAdd(pageId, stroke)
     changePage(pageId, (p) => ({ ...p, strokes: [...p.strokes, stroke] }))
     live.sendInk(pageId, stroke)
     api(`/share/${encodeURIComponent(token)}/edit`, { method: 'POST', body: { pageId, add: [stroke] } })
@@ -170,6 +257,7 @@ export function SharedView({ token }: { token: string }) {
       .catch((e: ApiError) => setError(e.message))
   }
   const eraseStrokes = (pageId: string, ids: string[]) => {
+    noteErase(ids)
     changePage(pageId, (p) => ({ ...p, strokes: p.strokes.filter((x) => !ids.includes(x.id)) }))
     live.sendErase(pageId, ids)
     api(`/share/${encodeURIComponent(token)}/edit`, { method: 'POST', body: { pageId, remove: ids } })
@@ -263,7 +351,7 @@ export function SharedView({ token }: { token: string }) {
       </header>
       {error && <p className="error-text" style={{ textAlign: 'center' }}>{error}</p>}
       <div className="shared-body">
-        <div className="shared-pages">
+        <div className="shared-pages" ref={pagesEl}>
           {data.pages.map((p) => (
             <SharedPage key={p.id} page={p} width={width} onCursor={(x, y) => live.sendCursor(p.id, x, y)}>
               {canDraw && (
@@ -273,6 +361,9 @@ export function SharedView({ token }: { token: string }) {
                   mode={placing ? 'off' : mode}
                   color={ink}
                   live={live}
+                  palm={palm}
+                  penOnly={penOnly}
+                  onPen={() => setPenOnly(true)}
                   onStroke={(st) => addStroke(p.id, st)}
                   onErase={(ids) => eraseStrokes(p.id, ids)}
                 />
