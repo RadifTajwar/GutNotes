@@ -370,6 +370,7 @@ export function Library({ folderId }: { folderId: string | null }) {
         {q && <span className="sep">· results for “{query.trim()}”</span>}
       </nav>
 
+      {!(filter === 'teams' && !q) && (
       <div className="lib-tools">
         <label className="sort">
           <span className="muted">{tr('Sort')}</span>
@@ -388,6 +389,7 @@ export function Library({ folderId }: { folderId: string | null }) {
           {tr(selecting ? 'Done' : 'Select')}
         </button>
       </div>
+      )}
       </div>
       {selecting && (
         <div className="select-bar">
