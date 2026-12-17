@@ -6,7 +6,9 @@ import { copySharedNotebook } from '../lib/importers'
 import { renderPage } from '../lib/render'
 import { go } from '../lib/router'
 import { pageH, pageW, type Page } from '../lib/types'
-import { IconBack, IconComment, Logo } from '../components/Icons'
+import { IconBack, IconComment, IconEraser, IconHand, IconPen, Logo } from '../components/Icons'
+import { MiCopy } from '../components/MenuIcons'
+import { PHONE, useMedia } from '../lib/media'
 import { CommentPins, CommentPrompt, CommentsPanel, LiveCursors, LivePeers, useComments } from './Sharing'
 import { useLive, type Live } from '../lib/live'
 import { drawStroke, hitsStroke } from '../lib/ink'
@@ -177,12 +179,20 @@ function SharedPage({ page, width, children, onCursor }: { page: Page; width: nu
   )
 }
 
+/** Page width for the shared view: the screen less margins, and less the comments panel when it sits beside the pages. */
+function pageFit(vw: number, commentsOpen: boolean) {
+  if (vw < 640) return Math.max(200, vw - 24)
+  const side = commentsOpen && vw >= 1024 ? 408 : 48
+  return Math.max(280, Math.min(900, vw - side))
+}
+
 /** Read-only view of a notebook opened from a share link. Works without an account. */
 export function SharedView({ token }: { token: string }) {
   const auth = useAuth()
   const [data, setData] = useState<SharedNotebook | null>(null)
   const [error, setError] = useState('')
-  const [width, setWidth] = useState(() => Math.min(900, window.innerWidth - 32))
+  const phone = useMedia(PHONE)
+  const [width, setWidth] = useState(() => pageFit(window.innerWidth, false))
   const [commentsOpen, setCommentsOpen] = useState(false)
   const [placing, setPlacing] = useState(false)
   const [active, setActive] = useState<string | null>(null)
@@ -284,7 +294,7 @@ export function SharedView({ token }: { token: string }) {
   }, [token, auth.status])
   useEffect(() => (data ? shareFiles(token, data.fileKeys) : undefined), [token, data])
   useEffect(() => {
-    const on = () => setWidth(Math.min(900, window.innerWidth - (commentsOpen ? 360 : 32)))
+    const on = () => setWidth(pageFit(window.innerWidth, commentsOpen))
     on()
     window.addEventListener('resize', on)
     return () => window.removeEventListener('resize', on)
@@ -320,45 +330,62 @@ export function SharedView({ token }: { token: string }) {
   const signedIn = auth.status === 'signedIn'
   const canDraw = data.allowEdit && signedIn
   return (
-    <div className="shared">
-      <header className="ed-header">
+    <div className={`shared ${canDraw ? 'can-draw' : ''} ${commentsOpen ? 'comments-open' : ''}`}>
+      <header className="ed-header shared-header">
         <button className="icon-btn" aria-label="Back to library" onClick={() => go.library()}>
           <IconBack />
         </button>
         <div className="shared-title">
-          <strong>{data.notebook.title}</strong>
-          <span className="muted">
-            Shared by {data.isOwner ? 'you' : data.ownerName} · {data.allowEdit ? (signedIn ? 'you can write on it' : 'sign in to write on it') : 'view only'}
+          <strong title={data.notebook.title}>{data.notebook.title}</strong>
+          <span className="shared-sub">
+            <span className={`shared-access ${data.allowEdit ? 'edit' : ''}`}>
+              {data.allowEdit ? (signedIn ? 'Can edit' : 'Sign in to edit') : 'View only'}
+            </span>
+            <span className="shared-owner">Shared by {data.isOwner ? 'you' : data.ownerName}</span>
           </span>
         </div>
-        <div className="spacer" />
         <LivePeers live={live} />
-        {canDraw && (
-          <div className="seg small" role="group" aria-label="Write on the notebook">
-            <button className={mode === 'off' ? 'on' : ''} onClick={() => setMode('off')}>View</button>
-            <button className={mode === 'pen' ? 'on' : ''} onClick={() => setMode('pen')}>Pen</button>
-            <button className={mode === 'erase' ? 'on' : ''} onClick={() => setMode('erase')}>Eraser</button>
-          </div>
-        )}
-        {canDraw && mode === 'pen' &&
-          INKS.map((c) => (
-            <button key={c} className={`swatch ${ink === c ? 'on' : ''}`} aria-label={`Ink ${c}`} style={{ background: c }} onClick={() => setInk(c)} />
-          ))}
-        <button className={`icon-btn ${commentsOpen ? 'on' : ''}`} aria-label="Comments" onClick={() => (setCommentsOpen((v) => !v), setPlacing(false))}>
+        <button className={`icon-btn ${commentsOpen ? 'on' : ''}`} aria-label="Comments" title="Comments" onClick={() => (setCommentsOpen((v) => !v), setPlacing(false))}>
           <IconComment />
           {openCount > 0 && <span className="badge">{openCount}</span>}
         </button>
         {data.allowCopy && signedIn && !data.isOwner && (
-          <button className="btn primary" disabled={copying} onClick={() => void copy()}>
-            {copying ? 'Copying…' : 'Copy to my library'}
+          <button className="btn primary shared-copy" disabled={copying} onClick={() => void copy()} aria-label="Copy to my library" title="Copy to my library">
+            <MiCopy />
+            <span>{copying ? 'Copying…' : phone ? 'Copy' : 'Copy to my library'}</span>
           </button>
         )}
         {!signedIn && (
-          <button className="btn" onClick={() => go.library()}>
+          <button className="btn primary shared-signin" onClick={() => go.library()}>
             Sign in
           </button>
         )}
       </header>
+      {canDraw && (
+        <div className="shared-dock" role="toolbar" aria-label="Write on the notebook">
+          <div className="shared-modes">
+            <button className={mode === 'off' ? 'on' : ''} aria-pressed={mode === 'off'} onClick={() => setMode('off')} title="View and scroll">
+              <IconHand width={18} height={18} />
+              <span>View</span>
+            </button>
+            <button className={mode === 'pen' ? 'on' : ''} aria-pressed={mode === 'pen'} onClick={() => setMode('pen')} title="Pen">
+              <IconPen width={18} height={18} />
+              <span>Pen</span>
+            </button>
+            <button className={mode === 'erase' ? 'on' : ''} aria-pressed={mode === 'erase'} onClick={() => setMode('erase')} title="Eraser">
+              <IconEraser width={18} height={18} />
+              <span>Eraser</span>
+            </button>
+          </div>
+          {mode === 'pen' && (
+            <div className="shared-inks">
+              {INKS.map((c) => (
+                <button key={c} className={`shared-ink ${ink === c ? 'on' : ''}`} aria-label={`Ink ${c}`} aria-pressed={ink === c} style={{ ['--sw' as string]: c }} onClick={() => setInk(c)} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {error && <p className="error-text" style={{ textAlign: 'center' }}>{error}</p>}
       <div className="shared-body">
         <div className="shared-pages" ref={pagesEl}>
