@@ -747,7 +747,9 @@ textarea.text-input { width: 100%; resize: vertical; font: inherit; }
 
 /* ---------- AI assistant ---------- */
 .ai-panel { width: 360px; }
-.ai-tabs { align-self: flex-start; flex-wrap: wrap; }
+.ai-panel > *, .ai-tab > * { flex-shrink: 0; }
+.ai-tabs { align-self: stretch; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.ai-tabs button { white-space: nowrap; padding: 7px 10px; }
 .ai-tab { display: flex; flex-direction: column; gap: 10px; }
 .ai-turns { display: flex; flex-direction: column; gap: 12px; max-height: 50vh; overflow-y: auto; }
 .ai-q { align-self: flex-end; background: var(--accent-soft); color: var(--text); padding: 6px 10px; border-radius: 12px 12px 2px 12px; font-size: 14px; white-space: pre-wrap; }
@@ -765,6 +767,17 @@ textarea.text-input { width: 100%; resize: vertical; font: inherit; }
 .ai-check.ok { background: #e6f5ec; color: #1d6b3a; }
 .ai-check.bad { background: #fdecea; color: #9b2c22; }
 .ai-check p { margin: 4px 0 0; }
+.tutor-report { display: flex; flex-direction: column; gap: 10px; }
+.tutor-score { display: flex; align-items: baseline; gap: 10px; padding: 10px 14px; border-radius: 12px; background: var(--accent-soft); }
+.tutor-score b { font-size: 26px; color: #e03131; font-family: "Bradley Hand", "Segoe Print", "Comic Sans MS", cursive; }
+.tutor-score span { font-weight: 600; color: var(--text); }
+.tutor-summary { margin: 0; font-size: 14px; line-height: 1.5; }
+.tutor-marks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.tutor-marks button { display: flex; gap: 10px; width: 100%; text-align: left; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-left: 4px solid var(--v); border-radius: 10px; padding: 8px 10px; cursor: pointer; font: inherit; }
+.tutor-dot { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: var(--v); font-weight: 800; font-size: 14px; }
+.tutor-txt { display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; min-width: 0; }
+.tutor-txt em { font-style: normal; color: var(--v); font-weight: 700; font-size: 12px; }
+.tutor-txt small { color: var(--muted); line-height: 1.45; }
 .sel-bar .ai-btn { color: var(--accent); font-weight: 700; }
 .spell-mark { position: absolute; z-index: 7; height: 6px; padding: 0; border: 0; cursor: pointer;
   background: repeating-linear-gradient(135deg, transparent 0 2px, #e0453a 2px 4px); }

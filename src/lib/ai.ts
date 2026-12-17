@@ -143,3 +143,22 @@ export function markdownToPlain(md: string) {
     .replace(/`([^`]+)`/g, '$1')
     .trim()
 }
+
+export type Verdict = 'correct' | 'partial' | 'wrong'
+export interface WorkMark {
+  /** [top, left, bottom, right], 0-1000 of the page picture. */
+  box: [number, number, number, number]
+  verdict: Verdict
+  label: string
+  comment: string
+  detail: string
+}
+export interface WorkReport {
+  subject: string
+  summary: string
+  score: { got: number; total: number } | null
+  marks: WorkMark[]
+}
+/** Has the AI tutor mark the handwritten answers on a page picture. */
+export const markWork = (image: Img, mode: 'hints' | 'answers', context = '') =>
+  api<WorkReport>('/ai/mark', { method: 'POST', body: { image, mode, context } })

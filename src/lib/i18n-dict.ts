@@ -6,6 +6,15 @@
 export const COLUMNS = ['es', 'fr', 'de', 'pt', 'bn', 'hi', 'ar'] as const
 
 export const ROWS: Record<string, [string, string, string, string, string, string, string]> = {
+  // AI tutor
+  'Check my work': ['Revisar mi trabajo', 'Corriger mon travail', 'Meine Arbeit prüfen', 'Corrigir meu trabalho', 'আমার কাজ যাচাই করুন', 'मेरा काम जाँचें', 'صحّح عملي'],
+  'Your tutor marks the handwritten answers on this page in coloured pen and explains each one.': ['Tu tutor corrige con bolígrafo de color las respuestas escritas a mano de esta página y explica cada una.', 'Votre tuteur corrige au stylo de couleur les réponses manuscrites de cette page et explique chacune.', 'Dein Tutor korrigiert die handschriftlichen Antworten auf dieser Seite mit Farbstift und erklärt jede.', 'Seu tutor corrige com caneta colorida as respostas manuscritas desta página e explica cada uma.', 'আপনার টিউটর এই পাতার হাতে লেখা উত্তরগুলো রঙিন কলমে দেখে দেবে এবং প্রতিটি বুঝিয়ে দেবে।', 'आपका ट्यूटर इस पेज के हाथ से लिखे उत्तरों को रंगीन पेन से जाँचेगा और हर एक समझाएगा।', 'يصحّح معلّمك الإجابات المكتوبة بخط اليد في هذه الصفحة بقلم ملوّن ويشرح كل واحدة.'],
+  'Hints only': ['Solo pistas', 'Indices seulement', 'Nur Hinweise', 'Só dicas', 'শুধু ইঙ্গিত', 'केवल संकेत', 'تلميحات فقط'],
+  'Show answers': ['Mostrar respuestas', 'Montrer les réponses', 'Lösungen zeigen', 'Mostrar respostas', 'উত্তর দেখান', 'उत्तर दिखाएँ', 'أظهر الإجابات'],
+  'Subject or answer key (optional)': ['Materia o clave de respuestas (opcional)', 'Matière ou corrigé (facultatif)', 'Fach oder Lösungsschlüssel (optional)', 'Matéria ou gabarito (opcional)', 'বিষয় বা উত্তরমালা (ঐচ্ছিক)', 'विषय या उत्तर कुंजी (वैकल्पिक)', 'المادة أو مفتاح الإجابات (اختياري)'],
+  'Mark this page': ['Corregir esta página', 'Corriger cette page', 'Diese Seite korrigieren', 'Corrigir esta página', 'এই পাতা যাচাই করুন', 'यह पेज जाँचें', 'صحّح هذه الصفحة'],
+  'Mark again': ['Corregir de nuevo', 'Corriger à nouveau', 'Erneut korrigieren', 'Corrigir de novo', 'আবার যাচাই করুন', 'फिर से जाँचें', 'صحّح مجددًا'],
+  'Clear marks': ['Borrar correcciones', 'Effacer les corrections', 'Korrekturen löschen', 'Limpar correções', 'চিহ্ন মুছুন', 'निशान हटाएँ', 'امسح التصحيحات'],
   // library
   'Search notebooks': ['Buscar cuadernos', 'Rechercher des carnets', 'Notizbücher durchsuchen', 'Pesquisar cadernos', 'নোটবুক খুঁজুন', 'नोटबुक खोजें', 'ابحث في الدفاتر'],
   'Quick note': ['Nota rápida', 'Note rapide', 'Schnellnotiz', 'Nota rápida', 'দ্রুত নোট', 'त्वरित नोट', 'ملاحظة سريعة'],

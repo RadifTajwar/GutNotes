@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { t as tr } from '../lib/i18n'
 import {
-  aiInfo, askAi, gatherSources, joinedText, makeMindMap, makeQuiz, markdownToPlain, pageText, readMath, rewrite, spellcheck, summarize,
+  aiInfo, askAi, gatherSources, markWork, pageImage, type WorkReport, joinedText, makeMindMap, makeQuiz, markdownToPlain, pageText, readMath, rewrite, spellcheck, summarize,
   TEXT_OPS, type AiInfo, type Img, type MapNode, type TextOp,
 } from '../lib/ai'
 import { latexToImage } from '../lib/math'
 import { recognizePage, recognizeStrokes } from '../lib/ocr'
 import { textToPages } from '../lib/office'
 import { newId } from '../lib/id'
+import { applyMarks, clearMarks, hasMarks, scoreText, tutorLayerId, VERDICT_COLOR, withoutMarks } from '../lib/tutor'
 import type { Box } from '../lib/geometry'
 import { PAGE_H, PAGE_W, type Flashcard, type Notebook, type Page, type Stroke, type TextBox } from '../lib/types'
 
-export type AiTab = 'ask' | 'selection' | 'summary' | 'quiz' | 'map'
+export type AiTab = 'ask' | 'selection' | 'tutor' | 'summary' | 'quiz' | 'map'
 
 /** What the lasso has selected, prepared for the AI. */
 export interface SelectionSnapshot {
@@ -51,6 +52,8 @@ interface Props {
   onStudy: () => void
   onJump: (pageId: string) => void
   onSpell: (pageId: string, marks: SpellMark[]) => void
+  /** Id of the layer the tutor writes on, created if needed. */
+  tutorLayer: () => Promise<string>
   onClose: () => void
 }
 
@@ -89,6 +92,7 @@ export function AiPanel(p: Props) {
   const tabs: { id: AiTab; label: string }[] = [
     { id: 'ask', label: 'Ask' },
     ...(p.hasSelection ? [{ id: 'selection' as const, label: 'Selection' }] : []),
+    { id: 'tutor', label: 'Check work' },
     { id: 'summary', label: 'Summary' },
     { id: 'quiz', label: 'Quiz' },
     { id: 'map', label: 'Mind map' },
@@ -116,6 +120,7 @@ export function AiPanel(p: Props) {
           </div>
           {tab === 'ask' && <AskTab {...p} busy={busy} run={run} />}
           {tab === 'selection' && <SelectionTab {...p} busy={busy} run={run} setNote={setNote} />}
+          {tab === 'tutor' && <TutorTab {...p} busy={busy} run={run} />}
           {tab === 'summary' && <SummaryTab {...p} busy={busy} run={run} />}
           {tab === 'quiz' && <QuizTab {...p} busy={busy} run={run} setNote={setNote} />}
           {tab === 'map' && <MapTab {...p} busy={busy} run={run} setNote={setNote} />}
@@ -444,6 +449,78 @@ function SpellButton(p: TabProps) {
   )
 }
 const clean = (w: string) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')
+
+const VERDICT_LABEL = { correct: 'Correct', partial: 'Nearly', wrong: 'Not yet' } as const
+
+/** The AI tutor: marks handwritten answers on the page in coloured pen and explains each one. */
+function TutorTab(p: TabProps) {
+  const [mode, setMode] = useState<'hints' | 'answers'>('hints')
+  const [context, setContext] = useState('')
+  const [reports, setReports] = useState<Record<string, WorkReport>>({})
+  const page = p.pages[p.currentPage]
+  const report = page ? reports[page.id] : undefined
+  const layerId = tutorLayerId(p.nb)
+  const marked = !!page && hasMarks(page, layerId)
+
+  const go = () =>
+    p.run('Your tutor is reading the page…', async () => {
+      if (!page) return
+      const existing = tutorLayerId(p.nb)
+      const clean = withoutMarks(page, existing)
+      if (!clean.strokes.length && !clean.texts?.length && !clean.images?.length && !clean.pdf) throw new Error('Write your answers on this page first.')
+      const r = await markWork(await pageImage(clean, 1600), mode, context)
+      setReports((m) => ({ ...m, [page.id]: r }))
+      if (!r.marks.length) return
+      const layer = existing ?? (await p.tutorLayer())
+      const now = p.getPage(page.id)
+      if (now) p.commit(applyMarks(now, r, layer))
+    })
+  const clear = () => {
+    const now = page && p.getPage(page.id)
+    if (now && layerId) p.commit(clearMarks(now, layerId))
+  }
+
+  return (
+    <div className="ai-tab tutor">
+      <p className="muted">{tr('Your tutor marks the handwritten answers on this page in coloured pen and explains each one.')}</p>
+      <div className="seg small">
+        <button className={mode === 'hints' ? 'on' : ''} onClick={() => setMode('hints')} title={tr('Nudges you towards the answer without giving it away')}>{tr('Hints only')}</button>
+        <button className={mode === 'answers' ? 'on' : ''} onClick={() => setMode('answers')} title={tr('Shows the correct answer for anything wrong')}>{tr('Show answers')}</button>
+      </div>
+      <input className="text-input" placeholder={tr('Subject or answer key (optional)')} value={context} onChange={(e) => setContext(e.target.value)} />
+      <div className="ai-actions">
+        <button className="btn primary" disabled={!!p.busy || !page} onClick={go}>{marked ? tr('Mark again') : tr('Mark this page')}</button>
+        {marked && <button className="btn" onClick={clear}>{tr('Clear marks')}</button>}
+      </div>
+      {report && (
+        <div className="tutor-report">
+          {report.score ? (
+            <div className="tutor-score">
+              <b>{scoreText(report.score)}</b>
+              <span>{report.subject || tr('Your work')}</span>
+            </div>
+          ) : null}
+          {report.summary && <p className="tutor-summary">{report.summary}</p>}
+          <ul className="tutor-marks">
+            {report.marks.map((m, i) => (
+              <li key={i} style={{ '--v': VERDICT_COLOR[m.verdict] } as React.CSSProperties}>
+                <button onClick={() => page && p.onJump(page.id)} title={tr('Show on the page')}>
+                  <span className="tutor-dot">{m.verdict === 'correct' ? '✓' : m.verdict === 'wrong' ? '✗' : '½'}</span>
+                  <span className="tutor-txt">
+                    <b>{m.label || `#${i + 1}`}</b> <em>{VERDICT_LABEL[m.verdict]}</em>
+                    {m.comment && <span>{m.comment}</span>}
+                    {m.detail && <small>{m.detail}</small>}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {!!report.marks.length && <p className="muted ai-sub">{tr('Marks are on the “Tutor marks” layer, so you can hide them or undo.')}</p>}
+        </div>
+      )}
+    </div>
+  )
+}
 
 function QuizTab(p: TabProps & { setNote: (s: string | null) => void }) {
   const [scope, setScope] = useState<Scope>('notebook')

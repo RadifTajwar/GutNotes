@@ -78,6 +78,16 @@ function mock(req: AiRequest) {
     math: { latex: 'E = mc^2', ok: true, note: 'Looks correct.' },
     quiz: { cards: [{ front: 'Mock question?', back: 'Mock answer' }, { front: 'Second question?', back: 'Second answer' }] },
     diagram: { title: 'Mock map', children: [{ title: 'Idea A', children: [{ title: 'Detail' }] }, { title: 'Idea B' }] },
+    mark: {
+      subject: 'Arithmetic',
+      summary: 'Good start. Check your carrying in sums.',
+      score: { got: 1.5, total: 3 },
+      marks: [
+        { box: [100, 100, 160, 400], verdict: 'correct', label: 'Q1', comment: 'Well done', detail: '' },
+        { box: [200, 100, 260, 400], verdict: 'wrong', label: 'Q2', comment: 'Check the carry in the tens', detail: 'Add the tens again.' },
+        { box: [300, 100, 360, 400], verdict: 'partial', label: 'Q3', comment: 'Units missing', detail: 'Give the unit.' },
+      ],
+    },
     transcribe: { transcript: 'Mock transcript.', summary: 'Mock meeting notes.' },
   }
   const r = replies[kind] ?? replies.ask
