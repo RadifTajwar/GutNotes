@@ -130,6 +130,70 @@ ai.post('/quiz', json(z.object({ text: z.string().min(20).max(MAX_TEXT), count: 
   return c.json({ cards: cards.map((x) => ({ front: x.front.slice(0, 500), back: x.back.slice(0, 1000) })) })
 })
 
+const VERDICTS = ['correct', 'partial', 'wrong'] as const
+type Verdict = (typeof VERDICTS)[number]
+interface RawMark {
+  box?: unknown
+  verdict?: unknown
+  label?: unknown
+  comment?: unknown
+  detail?: unknown
+}
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1000, v)) : null)
+
+/** Turns the model's marks into clean boxes (0-1000 of the page picture, [top, left, bottom, right]). */
+export function cleanMarks(raw: unknown) {
+  const out: { box: [number, number, number, number]; verdict: Verdict; label: string; comment: string; detail: string }[] = []
+  for (const m of (Array.isArray(raw) ? raw : []) as RawMark[]) {
+    if (!m || !Array.isArray(m.box) || m.box.length !== 4) continue
+    const [a, b, c, d] = m.box.map(num)
+    if (a === null || b === null || c === null || d === null) continue
+    const top = Math.min(a, c), bottom = Math.max(a, c), left = Math.min(b, d), right = Math.max(b, d)
+    if (bottom - top < 3 || right - left < 3) continue
+    const verdict = VERDICTS.includes(m.verdict as Verdict) ? (m.verdict as Verdict) : 'partial'
+    out.push({
+      box: [top, left, bottom, right],
+      verdict,
+      label: String(m.label ?? '').slice(0, 24),
+      comment: String(m.comment ?? '').slice(0, 140),
+      detail: String(m.detail ?? '').slice(0, 1200),
+    })
+    if (out.length >= 30) break
+  }
+  return out
+}
+
+ai.post(
+  '/mark',
+  json(z.object({ image: img, mode: z.enum(['hints', 'answers']).default('hints'), context: z.string().max(4000).default('') })),
+  async (c) => {
+    const { image, mode, context } = c.req.valid('json')
+    const out = parseJson<{ subject?: unknown; summary?: unknown; score?: { got?: unknown; total?: unknown } | null; marks?: unknown }>(
+      await generate({
+        system: `TASK:mark You are a kind, sharp tutor marking a student's handwritten work. The picture shows one notebook page: questions or exercises and the student's own answers or working (maths, science, languages, anything).
+Find each answer or step that can be judged and mark it. For each one give:
+- "box": [top, left, bottom, right] tightly around the student's answer or the step you judge, as integers from 0 to 1000 relative to the picture's height (top, bottom) and width (left, right).
+- "verdict": "correct", "partial" (right idea, a slip or missing part) or "wrong".
+- "label": a short name such as "Q1", "2b" or "Step 3".
+- "comment": at most 10 words, written like a teacher's margin note${mode === 'hints' ? '. For partial or wrong answers give a hint that leads the student to fix it, but do NOT reveal the final answer' : '. For partial or wrong answers say what the right answer is'}.
+- "detail": 1-3 sentences explaining ${mode === 'hints' ? 'where the thinking went off, as a hint, without giving away the final answer' : 'the mistake and showing the correct working'}. Empty for correct answers.
+When working goes wrong part-way, mark the first wrong step rather than every later line.
+Also return "subject" (2-4 words), "summary" (one or two encouraging sentences on what went well and what to practise next) and "score" {"got": <answers fully correct, counting partial as 0.5>, "total": <answers marked>} or null if nothing could be marked.
+If the page has no answers to judge (for example only lecture notes), return {"subject":"","summary":"<say there is nothing to mark>","score":null,"marks":[]}.
+Return JSON {"subject":"...","summary":"...","score":{...},"marks":[...]}. Write comments in the language of the page. Be accurate: check arithmetic carefully before calling something wrong.`,
+        parts: [{ image }, ...(context.trim() ? [{ text: `Extra context from the student (e.g. the subject or an answer key): ${context.trim()}` }] : [])],
+        json: true,
+        maxTokens: 6000,
+      }),
+    )
+    const marks = cleanMarks(out.marks)
+    const got = Number(out.score?.got)
+    const total = Number(out.score?.total)
+    const score = marks.length && Number.isFinite(got) && Number.isFinite(total) && total > 0 ? { got: Math.max(0, Math.min(total, got)), total } : null
+    return c.json({ subject: String(out.subject ?? '').slice(0, 60), summary: String(out.summary ?? '').slice(0, 600), score, marks })
+  },
+)
+
 interface Node {
   title: string
   children?: Node[]

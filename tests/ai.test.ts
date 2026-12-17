@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { app } from '../server/app.js'
 import { outbox } from '../server/mailer.js'
+import { cleanMarks } from '../server/routes/ai.js'
 
 const H = { 'content-type': 'application/json', 'x-gutnotes': '1', 'x-real-ip': '10.0.0.3' }
 let cookie = ''
@@ -33,7 +34,22 @@ test('AI endpoints: auth, validation, shapes and daily allowance', async () => {
   assert.equal((await req('POST', '/api/ai/diagram', {})).status, 400)
   const t = await req('POST', '/api/ai/transcribe', { audio: { mime: 'audio/webm', data: 'AAAA' } })
   assert.equal(t.body.transcript, 'Mock transcript.')
-  // 12 allowed per day in this test; 11 POSTs reached the provider or validation so far.
-  assert.equal((await req('POST', '/api/ai/text', { op: 'fix', text: 'ok' })).status, 200)
+  const m = await req('POST', '/api/ai/mark', { image: png, mode: 'hints' })
+  assert.equal(m.status, 200)
+  assert.deepEqual(m.body.score, { got: 1.5, total: 3 })
+  assert.deepEqual(m.body.marks.map((x: any) => x.verdict), ['correct', 'wrong', 'partial'])
+  // 12 allowed per day in this test; all 12 have been used now.
   assert.equal((await req('POST', '/api/ai/text', { op: 'fix', text: 'ok' })).status, 429)
+})
+
+test('cleanMarks keeps only sane boxes', () => {
+  const out = cleanMarks([
+    { box: [500, 600, 100, 200], verdict: 'wrong', comment: 'x' },
+    { box: [1, 2, 3], verdict: 'correct' },
+    { box: [10, 10, 11, 11], verdict: 'correct' },
+    { box: [0, 0, 2000, 50], verdict: 'maybe' },
+    null,
+  ])
+  assert.deepEqual(out.map((x) => x.box), [[100, 200, 500, 600], [0, 0, 1000, 50]])
+  assert.deepEqual(out.map((x) => x.verdict), ['wrong', 'partial'])
 })

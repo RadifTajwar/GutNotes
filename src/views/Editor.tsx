@@ -18,7 +18,7 @@ import { SelectionFrame, TextLayer } from './Overlays'
 import { DEFAULT_SETTINGS, PEN_COLORS, SIZES, Toolbar, type ToolSettings } from './Toolbar'
 import { Menu, Modal } from '../components/Modal'
 import { PaperPreview } from '../components/PaperPreview'
-import { IconBack, IconMinus, IconMore, IconPages, IconPlus, IconRedo, IconSearch, IconStylus, IconUndo, IconEye, IconPresent, IconMic, IconTimer, IconShare, IconComment, IconSparkle } from '../components/Icons'
+import { IconBack, IconMinus, IconMore, IconPages, IconPlus, IconRedo, IconSearch, IconStylus, IconUndo, IconEye, IconPresent, IconMic, IconTimer, IconShare, IconComment, IconSparkle, IconCheckWork } from '../components/Icons'
 import { dropboxEnabled, googleDriveEnabled, saveToDropbox, saveToGoogleDrive } from '../lib/clouddrive'
 import { CommentPins, CommentPrompt, CommentsPanel, LiveCursors, LivePeers, ShareDialog, useComments } from './Sharing'
 import { useLive } from '../lib/live'
@@ -48,7 +48,9 @@ import { download, exportPdf, pageToPng, printPages, safeName } from '../lib/exp
 import { copyPagesTo, pdfToPages } from '../lib/importers'
 import { getFile, saveFile } from '../lib/files'
 import { attachAt, pruneLinks, routeConnectors, snapMove } from '../lib/diagram'
-import { hiddenLayers, isHidden, layerOrder, layerView, tagNew } from '../lib/layers'
+import { hiddenLayers, isHidden, layerOrder, layerView, tagNew, withoutHidden } from '../lib/layers'
+import { ReplayDialog } from '../components/ReplayDialog'
+import { TUTOR_LAYER, tutorLayerId } from '../lib/tutor'
 import { LayersPanel } from './LayersPanel'
 import { GalleryDialog } from './Gallery'
 import { templatePage } from '../lib/gallery'
@@ -370,6 +372,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const [cardDraft, setCardDraft] = useState<Partial<Flashcard> | null>(null)
   const [studyOpen, setStudyOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [replayOpen, setReplayOpen] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
   const [layersOpen, setLayersOpen] = useState(false)
   const [galleryOpen, setGalleryOpen] = useState(false)
@@ -1152,6 +1155,15 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     pushAction(changes)
     if (activeLayerRef.current === id) setActiveLayer('')
     void saveNotebook({ ...n, layers: (n.layers ?? []).filter((l) => l.id !== id) })
+  }
+  /** The layer the AI tutor writes its marks on; created the first time it's needed. */
+  const tutorLayer = async () => {
+    const n = nbRef.current!
+    const had = tutorLayerId(n)
+    if (had) return had
+    const id = newId()
+    await saveNotebook({ ...n, layers: [...(n.layers ?? []), { id, name: TUTOR_LAYER }] })
+    return id
   }
   const saveCards = (cards: Flashcard[]) => nbRef.current && void saveNotebook({ ...nbRef.current, cards })
 
@@ -2414,6 +2426,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     ? []
     : [
         ...(phone ? [{ label: stylusOnly ? 'Stylus only: on' : 'Stylus only: off', on: stylusOnly, icon: <IconStylus width={18} height={18} />, onSelect: () => setStylusOnly((v) => !v) }] : []),
+        ...(phone ? [{ label: 'Check my work', on: aiOpen && aiTab === 'tutor', icon: <IconCheckWork width={18} height={18} />, onSelect: () => (aiOpen && aiTab === 'tutor' ? setAiOpen(false) : openAi('tutor')) }] : []),
         ...(phone ? [{ label: 'AI assistant', on: aiOpen, icon: <IconSparkle width={18} height={18} />, onSelect: () => (aiOpen ? setAiOpen(false) : openAi(selection ? 'selection' : 'ask')) }] : []),
         { label: openComments ? `Comments (${openComments})` : 'Comments', on: commentsOpen, icon: <IconComment width={18} height={18} />, onSelect: () => (setCommentsOpen((v) => !v), setPlacingComment(false), setAiOpen(false)) },
         { label: 'Find in notebook', on: findOpen, icon: <IconSearch width={18} height={18} />, onSelect: () => setFindOpen((v) => !v) },
@@ -2522,6 +2535,9 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
           <IconComment />
           {openComments > 0 && <span className="badge">{openComments}</span>}
         </button>}
+        {!phone && <button className={`icon-btn ${aiOpen && aiTab === 'tutor' ? 'on' : ''}`} aria-label={tr('Check my work')} title={tr('Check my work: an AI tutor marks your handwritten answers')} onClick={() => (aiOpen && aiTab === 'tutor' ? setAiOpen(false) : openAi('tutor'))}>
+          <IconCheckWork />
+        </button>}
         {!phone && <button className={`icon-btn ${aiOpen ? 'on' : ''}`} aria-label={tr('AI assistant')} title={tr('AI: ask, summarize, quiz, mind map')} onClick={() => (aiOpen ? setAiOpen(false) : openAi(selection ? 'selection' : 'ask'))}>
           <IconSparkle />
         </button>}
@@ -2574,6 +2590,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                 { label: 'Export as PDF', onSelect: () => void runExport('pdf') },
                 ...(googleDriveEnabled ? [{ label: 'Save PDF to Google Drive', onSelect: () => void saveToCloud('google') }] : []),
                 ...(dropboxEnabled ? [{ label: 'Save PDF to Dropbox', onSelect: () => void saveToCloud('dropbox') }] : []),
+                { label: 'Replay page as video…', onSelect: () => setReplayOpen(true) },
                 { label: 'Save this page as image', onSelect: () => void runExport('image') },
                 { label: 'Print…', onSelect: () => void runExport('print') },
                 ...(pages.length > 1 ? [{ label: 'Delete this page', danger: true, onSelect: () => setConfirmDelete(currentPage) }] : []),
@@ -2875,6 +2892,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
               onStudy={() => setStudyOpen(true)}
               onJump={scrollToPage}
               onSpell={(pid, marks) => setSpellMarks((m) => ({ ...m, [pid]: marks }))}
+              tutorLayer={tutorLayer}
               onClose={() => setAiOpen(false)}
             />
           )}
@@ -3016,6 +3034,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
           onSubmit={(text) => void comments.add({ ...commentDraft, text }).catch((e: Error) => flash(e.message))}
         />
       )}
+      {replayOpen && cur && <ReplayDialog page={withoutHidden(cur, hidden)} title={nb?.title ?? ''} onClose={() => setReplayOpen(false)} />}
       {helpOpen && (
         <Modal title={tr('Keyboard shortcuts')} onClose={() => setHelpOpen(false)}>
           <table className="shortcut-table">
