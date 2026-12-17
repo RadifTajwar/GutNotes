@@ -6,6 +6,8 @@ import { useAuth } from '../lib/auth'
 import { Modal } from '../components/Modal'
 import { t as tr } from '../lib/i18n'
 import type { Notebook } from '../lib/types'
+import { IconPlus } from '../components/Icons'
+import { MiMail, MiSignOut, MiTrash, MiUserX } from '../components/MenuIcons'
 
 type Role = 'owner' | 'admin' | 'editor' | 'viewer'
 interface Team {
@@ -62,8 +64,11 @@ export function TeamsView(props: { notebooks: Notebook[] }) {
           if (newName.trim()) void act(() => api('/teams', { method: 'POST', body: { name: newName.trim() } }).then(() => setNewName('')))
         }}
       >
-        <input className="text-input" placeholder={tr('New team name')} value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={80} />
-        <button className="btn primary" disabled={!newName.trim()}>{tr('Create team')}</button>
+        <input className="text-input" placeholder={tr('New team name')} aria-label={tr('New team name')} value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={80} />
+        <button className="btn primary" disabled={!newName.trim()}>
+          <IconPlus width={18} height={18} />
+          {tr('Create team')}
+        </button>
       </form>
       {error && <p className="error">{error}</p>}
       {note && <p className="ai-note">{note}</p>}
@@ -107,54 +112,98 @@ function TeamCard(props: { team: Team; me: string; act: (fn: () => Promise<unkno
   const [link, setLink] = useState<string | null>(null)
   const admin = RANK[t.role] >= RANK.admin
   const roles: Role[] = t.role === 'owner' ? ['admin', 'editor', 'viewer'] : ['editor', 'viewer']
+  const leave = () => void act(() => api(`/teams/${t.id}/members/${me}`, { method: 'DELETE' }))
+  const del = () => window.confirm(`Delete “${t.name}” for everyone?`) && void act(() => api(`/teams/${t.id}`, { method: 'DELETE' }))
+  const count = (n: number, one: string, many: string) => `${n} ${tr(n === 1 ? one : many)}`
   return (
     <section className="team-card">
       <div className="team-head">
-        <h3>{t.name}</h3>
-        <span className="chip">{tr(t.role)}</span>
-        <span className="spacer" />
-        {RANK[t.role] >= RANK.editor && <button className="btn small primary" onClick={props.onAdd}>{tr('Add notebook')}</button>}
+        <span className="team-mark" aria-hidden>{(t.name.trim()[0] ?? 'T').toUpperCase()}</span>
+        <div className="team-title">
+          <h3>{t.name}</h3>
+          <span className="team-sub">
+            <span className={'role-pill ' + t.role}>{tr(t.role)}</span>
+            {count(t.members.length, 'member', 'members')} · {count(t.notebooks.length, 'notebook', 'notebooks')}
+          </span>
+        </div>
         {t.role === 'owner' ? (
-          <button className="btn small danger" onClick={() => window.confirm(`Delete “${t.name}” for everyone?`) && void act(() => api(`/teams/${t.id}`, { method: 'DELETE' }))}>{tr('Delete team')}</button>
+          <button className="icon-btn team-danger" title={tr('Delete team')} aria-label={tr('Delete team')} onClick={del}>
+            <MiTrash />
+          </button>
         ) : (
-          <button className="btn small" onClick={() => void act(() => api(`/teams/${t.id}/members/${me}`, { method: 'DELETE' }))}>{tr('Leave')}</button>
+          <button className="icon-btn team-danger" title={tr('Leave')} aria-label={tr('Leave')} onClick={leave}>
+            <MiSignOut />
+          </button>
         )}
       </div>
 
-      <h4>{tr('Notebooks')}</h4>
-      {!t.notebooks.length && <p className="muted">{tr('No notebooks yet.')}</p>}
-      <div className="team-notebooks">
-        {t.notebooks.map((n) => (
-          <div key={n.token} className="shared-row">
-            <button className="shared-open" onClick={() => go.shared(n.token)}>
-              <span className="swatch" style={{ background: n.cover ?? '#1f6f62' }} />
-              <strong>{n.title}</strong>
-              <span className="muted">{n.mine ? tr('yours') : n.ownerName}</span>
-            </button>
-            {n.canRemove && <button className="btn small" onClick={() => void act(() => api(`/teams/${t.id}/notebooks/${n.token}`, { method: 'DELETE' }))}>{tr('Remove')}</button>}
-          </div>
-        ))}
+      <div className="team-section-head">
+        <h4>{tr('Notebooks')}</h4>
+        {RANK[t.role] >= RANK.editor && (
+          <button className="btn small team-add" onClick={props.onAdd}>
+            <IconPlus width={16} height={16} />
+            {tr('Add notebook')}
+          </button>
+        )}
       </div>
+      {!t.notebooks.length ? (
+        <button className="team-nb-empty" onClick={props.onAdd} disabled={RANK[t.role] < RANK.editor}>
+          {tr('No notebooks yet.')} {RANK[t.role] >= RANK.editor && <span>{tr('Add one so everyone can open it.')}</span>}
+        </button>
+      ) : (
+        <ul className="team-notebooks">
+          {t.notebooks.map((n) => (
+            <li key={n.token} className="team-nb">
+              <button className="team-nb-open" onClick={() => go.shared(n.token)}>
+                <span className="team-nb-cover" style={{ background: n.cover ?? '#1f6f62' }} aria-hidden>
+                  <i />
+                </span>
+                <span className="team-nb-meta">
+                  <strong title={n.title}>{n.title || 'Untitled'}</strong>
+                  <span>{n.mine ? tr('Added by you') : n.ownerName}</span>
+                </span>
+              </button>
+              {n.canRemove && (
+                <button
+                  className="team-nb-remove"
+                  title={tr('Remove from team')}
+                  aria-label={`${tr('Remove from team')}: ${n.title}`}
+                  onClick={() => void act(() => api(`/teams/${t.id}/notebooks/${n.token}`, { method: 'DELETE' }))}
+                >
+                  <MiTrash width={16} height={16} />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
 
-      <h4>{tr('Members')} ({t.members.length})</h4>
+      <div className="team-section-head">
+        <h4>{tr('Members')}</h4>
+        <span className="team-count">{t.members.length}</span>
+      </div>
       <div className="team-members">
         {t.members.map((m) => (
           <div key={m.userId} className="team-member">
             <span className="tm-avatar">{(m.name || m.email || '?')[0].toUpperCase()}</span>
             <span className="tm-name">
-              {m.name || m.email}
-              {m.userId === me && <span className="muted"> ({tr('you')})</span>}
-              {m.email && m.name && <span className="muted tm-email">{m.email}</span>}
+              <b>
+                {m.name || m.email}
+                {m.userId === me && <span className="muted"> ({tr('you')})</span>}
+              </b>
+              {m.email && m.name && <span className="tm-email">{m.email}</span>}
             </span>
             {admin && m.role !== 'owner' && m.userId !== me && (t.role === 'owner' || m.role !== 'admin') ? (
               <>
                 <select className="mini-select" aria-label={`Role of ${m.name ?? m.email}`} value={m.role} onChange={(e) => void act(() => api(`/teams/${t.id}/members/${m.userId}`, { method: 'PATCH', body: { role: e.target.value } }))}>
                   {roles.map((r) => <option key={r} value={r}>{tr(r)}</option>)}
                 </select>
-                <button className="ep-del" aria-label={`Remove ${m.name ?? m.email}`} onClick={() => void act(() => api(`/teams/${t.id}/members/${m.userId}`, { method: 'DELETE' }))}>×</button>
+                <button className="icon-btn tm-remove" title={tr('Remove')} aria-label={`Remove ${m.name ?? m.email}`} onClick={() => void act(() => api(`/teams/${t.id}/members/${m.userId}`, { method: 'DELETE' }))}>
+                  <MiUserX width={18} height={18} />
+                </button>
               </>
             ) : (
-              <span className="muted">{tr(m.role)}</span>
+              <span className={'role-pill ' + m.role}>{tr(m.role)}</span>
             )}
           </div>
         ))}
@@ -162,7 +211,9 @@ function TeamCard(props: { team: Team; me: string; act: (fn: () => Promise<unkno
 
       {admin && (
         <>
-          <h4>{tr('Invite')}</h4>
+          <div className="team-section-head">
+            <h4>{tr('Invite people')}</h4>
+          </div>
           <form
             className="team-invite"
             onSubmit={(e) => {
@@ -175,11 +226,14 @@ function TeamCard(props: { team: Team; me: string; act: (fn: () => Promise<unkno
               }, `Invitation emailed to ${addr}.`)
             }}
           >
-            <input className="text-input" type="email" required placeholder={tr('Email address')} value={email} onChange={(e) => setEmail(e.target.value)} />
+            <label className="team-invite-field">
+              <MiMail />
+              <input type="email" required placeholder={tr('Email address')} aria-label={tr('Email address')} value={email} onChange={(e) => setEmail(e.target.value)} />
+            </label>
             <select className="mini-select" aria-label={tr('Role')} value={role} onChange={(e) => setRole(e.target.value as Role)}>
               {roles.map((r) => <option key={r} value={r}>{tr(r)}</option>)}
             </select>
-            <button className="btn">{tr('Send invite')}</button>
+            <button className="btn primary">{tr('Send invite')}</button>
           </form>
           <p className="muted tm-help">{tr(ROLE_HELP[role])}</p>
           {link && (
@@ -191,9 +245,15 @@ function TeamCard(props: { team: Team; me: string; act: (fn: () => Promise<unkno
             <div className="team-invites">
               {t.invites.map((i) => (
                 <div key={i.email} className="team-member">
-                  <span className="tm-avatar pending">✉</span>
-                  <span className="tm-name">{i.email} <span className="muted">· {tr(i.role)} · {tr('invited')}</span></span>
-                  <button className="ep-del" aria-label={`Cancel invitation to ${i.email}`} onClick={() => void act(() => api(`/teams/${t.id}/invites/${encodeURIComponent(i.email)}`, { method: 'DELETE' }))}>×</button>
+                  <span className="tm-avatar pending"><MiMail width={16} height={16} /></span>
+                  <span className="tm-name">
+                    <b>{i.email}</b>
+                    <span className="tm-email">{tr('Invitation sent')}</span>
+                  </span>
+                  <span className={'role-pill ' + i.role}>{tr(i.role)}</span>
+                  <button className="icon-btn tm-remove" title={tr('Cancel invitation')} aria-label={`Cancel invitation to ${i.email}`} onClick={() => void act(() => api(`/teams/${t.id}/invites/${encodeURIComponent(i.email)}`, { method: 'DELETE' }))}>
+                    <MiUserX width={18} height={18} />
+                  </button>
                 </div>
               ))}
             </div>
