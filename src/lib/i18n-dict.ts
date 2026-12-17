@@ -7,6 +7,9 @@ export const COLUMNS = ['es', 'fr', 'de', 'pt', 'bn', 'hi', 'ar'] as const
 
 export const ROWS: Record<string, [string, string, string, string, string, string, string]> = {
   // AI tutor
+  'Replay page': ['Repetir página', 'Rejouer la page', 'Seite abspielen', 'Repetir página', 'পাতা রিপ্লে', 'पेज रीप्ले', 'إعادة تشغيل الصفحة'],
+  'Replay page as video…': ['Repetir página como vídeo…', 'Rejouer la page en vidéo…', 'Seite als Video abspielen…', 'Repetir página como vídeo…', 'পাতা ভিডিও হিসেবে রিপ্লে…', 'पेज को वीडियो के रूप में रीप्ले…', 'إعادة تشغيل الصفحة كفيديو…'],
+  'Save video': ['Guardar vídeo', 'Enregistrer la vidéo', 'Video speichern', 'Salvar vídeo', 'ভিডিও সেভ করুন', 'वीडियो सहेजें', 'احفظ الفيديو'],
   'Check my work': ['Revisar mi trabajo', 'Corriger mon travail', 'Meine Arbeit prüfen', 'Corrigir meu trabalho', 'আমার কাজ যাচাই করুন', 'मेरा काम जाँचें', 'صحّح عملي'],
   'Your tutor marks the handwritten answers on this page in coloured pen and explains each one.': ['Tu tutor corrige con bolígrafo de color las respuestas escritas a mano de esta página y explica cada una.', 'Votre tuteur corrige au stylo de couleur les réponses manuscrites de cette page et explique chacune.', 'Dein Tutor korrigiert die handschriftlichen Antworten auf dieser Seite mit Farbstift und erklärt jede.', 'Seu tutor corrige com caneta colorida as respostas manuscritas desta página e explica cada uma.', 'আপনার টিউটর এই পাতার হাতে লেখা উত্তরগুলো রঙিন কলমে দেখে দেবে এবং প্রতিটি বুঝিয়ে দেবে।', 'आपका ट्यूटर इस पेज के हाथ से लिखे उत्तरों को रंगीन पेन से जाँचेगा और हर एक समझाएगा।', 'يصحّح معلّمك الإجابات المكتوبة بخط اليد في هذه الصفحة بقلم ملوّن ويشرح كل واحدة.'],
   'Hints only': ['Solo pistas', 'Indices seulement', 'Nur Hinweise', 'Só dicas', 'শুধু ইঙ্গিত', 'केवल संकेत', 'تلميحات فقط'],

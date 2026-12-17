@@ -48,7 +48,8 @@ import { download, exportPdf, pageToPng, printPages, safeName } from '../lib/exp
 import { copyPagesTo, pdfToPages } from '../lib/importers'
 import { getFile, saveFile } from '../lib/files'
 import { attachAt, pruneLinks, routeConnectors, snapMove } from '../lib/diagram'
-import { hiddenLayers, isHidden, layerOrder, layerView, tagNew } from '../lib/layers'
+import { hiddenLayers, isHidden, layerOrder, layerView, tagNew, withoutHidden } from '../lib/layers'
+import { ReplayDialog } from '../components/ReplayDialog'
 import { TUTOR_LAYER, tutorLayerId } from '../lib/tutor'
 import { LayersPanel } from './LayersPanel'
 import { GalleryDialog } from './Gallery'
@@ -371,6 +372,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const [cardDraft, setCardDraft] = useState<Partial<Flashcard> | null>(null)
   const [studyOpen, setStudyOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [replayOpen, setReplayOpen] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
   const [layersOpen, setLayersOpen] = useState(false)
   const [galleryOpen, setGalleryOpen] = useState(false)
@@ -2588,6 +2590,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                 { label: 'Export as PDF', onSelect: () => void runExport('pdf') },
                 ...(googleDriveEnabled ? [{ label: 'Save PDF to Google Drive', onSelect: () => void saveToCloud('google') }] : []),
                 ...(dropboxEnabled ? [{ label: 'Save PDF to Dropbox', onSelect: () => void saveToCloud('dropbox') }] : []),
+                { label: 'Replay page as video…', onSelect: () => setReplayOpen(true) },
                 { label: 'Save this page as image', onSelect: () => void runExport('image') },
                 { label: 'Print…', onSelect: () => void runExport('print') },
                 ...(pages.length > 1 ? [{ label: 'Delete this page', danger: true, onSelect: () => setConfirmDelete(currentPage) }] : []),
@@ -3031,6 +3034,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
           onSubmit={(text) => void comments.add({ ...commentDraft, text }).catch((e: Error) => flash(e.message))}
         />
       )}
+      {replayOpen && cur && <ReplayDialog page={withoutHidden(cur, hidden)} title={nb?.title ?? ''} onClose={() => setReplayOpen(false)} />}
       {helpOpen && (
         <Modal title={tr('Keyboard shortcuts')} onClose={() => setHelpOpen(false)}>
           <table className="shortcut-table">
