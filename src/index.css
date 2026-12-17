@@ -1005,7 +1005,7 @@ textarea.text-input { width: 100%; resize: vertical; font: inherit; }
   .ed-header .title-input + .spacer { display: none; }
   .ed-header .page-count, .live-peers { display: none; }
   .toolbar, .toolbar:not(.pos-left), .toolbar.pos-left {
-    left: 8px; right: 8px; top: 8px; bottom: auto; transform: none; max-width: none; max-height: none;
+    left: 8px; right: 8px; top: 8px; bottom: auto; transform: none; width: auto; margin: 0; max-width: none; max-height: none;
     flex-direction: column; align-items: stretch; padding: 6px; gap: 4px; border-radius: 20px; overflow: visible;
     backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--surface);
   }
@@ -1110,4 +1110,12 @@ textarea.text-input { width: 100%; resize: vertical; font: inherit; }
 .menu.anchored { position: fixed; z-index: 70; top: var(--a-top, auto); bottom: var(--a-bottom, auto); right: var(--a-right, auto); left: var(--a-left, auto); }
 @media (max-width: 639px) {
   .menu.anchored { top: auto; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); }
+}
+
+/* The editor never makes the page wider than the screen; its bars scroll inside themselves. */
+.editor { overflow: hidden; }
+.ed-main { overflow: hidden; }
+@media (max-width: 639px) {
+  .toolbar:not(.pos-none) .tb-row { min-width: 0; max-width: 100%; overscroll-behavior-x: contain; touch-action: pan-x; }
+  .ed-header { overflow: hidden; }
 }
