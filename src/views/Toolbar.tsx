@@ -2,7 +2,7 @@ import type { EraserMode, PenType, ShapeKind, TextBox, Tool } from '../lib/types
 import { t as tr } from '../lib/i18n'
 import {
   IconArrow, IconEllipse, IconEraser, IconHand, IconHighlighter, IconImage, IconLasso, IconLine, IconPen, IconRect,
-  IconShapes, IconText, IconTriangle, IconTape, IconLaser, IconRuler, IconSticky, IconElements, IconZoomWindow,
+  IconShapes, IconText, IconTriangle, IconSigma, IconGraph, IconTape, IconLaser, IconRuler, IconSticky, IconElements, IconZoomWindow,
 } from '../components/Icons'
 import { TAPE_COLORS } from './Extras'
 import { addFont, listFonts } from '../lib/fonts'
@@ -110,6 +110,8 @@ export function Toolbar(props: {
   s: ToolSettings
   set: (patch: Partial<ToolSettings>) => void
   onInsertImage: (f: File) => void
+  onInsertMath: () => void
+  onInsertGraph: () => void
   ruler: boolean
   onRuler: () => void
   onSticky: () => void
@@ -156,6 +158,8 @@ export function Toolbar(props: {
             }}
           />
         </label>
+        <ToolBtn hidden={hide("Insert equation")} label="Insert equation" on={false} onClick={props.onInsertMath}><IconSigma /></ToolBtn>
+        <ToolBtn hidden={hide("Insert graph")} label="Insert graph" on={false} onClick={props.onInsertGraph}><IconGraph /></ToolBtn>
         <ToolBtn hidden={hide("Tape (study aid)")} label="Tape (study aid)" on={tool === 'tape'} onClick={() => props.setTool('tape')}><IconTape /></ToolBtn>
         <ToolBtn hidden={hide("Laser pointer (K)")} label="Laser pointer (K)" on={tool === 'laser'} onClick={() => props.setTool('laser')}><IconLaser /></ToolBtn>
         <ToolBtn hidden={hide("Hand (hold Space)")} label="Hand (hold Space)" on={tool === 'hand'} onClick={() => props.setTool('hand')}><IconHand /></ToolBtn>
@@ -445,7 +449,7 @@ export function Toolbar(props: {
   )
 }
 
-const TOOL_NAMES = ['Pen', 'Highlighter', 'Eraser', 'Lasso', 'Shapes', 'Text', 'Insert image', 'Tape', 'Laser pointer', 'Hand', 'Ruler', 'Add sticky note', 'Elements and stickers', 'Zoom window']
+const TOOL_NAMES = ['Pen', 'Highlighter', 'Eraser', 'Lasso', 'Shapes', 'Text', 'Insert image', 'Insert equation', 'Insert graph', 'Tape', 'Laser pointer', 'Hand', 'Ruler', 'Add sticky note', 'Elements and stickers', 'Zoom window']
 
 function ToolBtn(props: { label: string; on: boolean; hidden?: boolean; onClick: () => void; children: React.ReactNode }) {
   if (props.hidden) return null

@@ -276,7 +276,8 @@ function SelectionTab(p: TabProps & { setNote: (s: string | null) => void }) {
       const r = await readMath(s.image)
       if (!r.latex) throw new Error('No math found in the selection.')
       const pen = s.ink.find((x) => x.tool === 'pen')
-      const img = await latexToImage(r.latex, pen?.color ?? '#1a1a1a', 24)
+      const color = pen?.color ?? '#1a1a1a'
+      const img = await latexToImage(r.latex, color, 24)
       const k = Math.min(s.box.w / img.w, s.box.h / img.h, 2.5)
       const w = img.w * k
       const h = img.h * k
@@ -286,7 +287,7 @@ function SelectionTab(p: TabProps & { setNote: (s: string | null) => void }) {
       p.commit({
         ...page,
         strokes: page.strokes.filter((x) => !gone.has(x.id)),
-        images: [...(page.images ?? []), { id: newId(), x: s.box.x, y: s.box.y + (s.box.h - h) / 2, w, h, src: img.src }],
+        images: [...(page.images ?? []), { id: newId(), x: s.box.x, y: s.box.y + (s.box.h - h) / 2, w, h, src: img.src, math: { tex: r.latex, color, size: 24 } }],
       })
       p.setNote(`Converted: ${r.latex}. Undo brings your handwriting back.`)
     })

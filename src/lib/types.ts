@@ -1,3 +1,5 @@
+import type { GraphSpec } from './graph'
+
 export type PaperTemplate = 'blank' | 'lined' | 'grid' | 'dotted' | 'cornell'
 export type PaperColor = 'white' | 'cream' | 'dark'
 
@@ -86,6 +88,17 @@ export interface ImageItem {
   rot?: number
   /** Part of the source image shown, as fractions of its width and height (cropping). */
   crop?: { x: number; y: number; w: number; h: number }
+  /** A typed equation: the picture is its LaTeX rendered, and can be edited again. */
+  math?: MathSource
+  /** A plotted graph: the picture is drawn from these equations, and can be edited again. */
+  graph?: GraphSpec
+}
+
+export interface MathSource {
+  tex: string
+  color: string
+  /** Text size in page units the equation was rendered for. */
+  size: number
 }
 
 /** A strip of tape that hides what's under it until tapped (a study aid). */

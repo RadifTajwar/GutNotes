@@ -1321,3 +1321,49 @@ textarea.text-input { width: 100%; resize: vertical; font: inherit; }
 .replay-time { font-variant-numeric: tabular-nums; font-size: var(--text-sm); color: var(--muted); }
 .replay-hint { font-size: var(--text-sm); margin: 0; }
 .replay-badge { margin-right: auto; font-size: var(--text-sm); gap: 6px; }
+
+/* ---------- equations and graphs ---------- */
+.modal.modal-wide { width: min(760px, 100%); }
+.math-preview {
+  display: grid; place-items: center; min-height: 96px; padding: var(--sp-4); margin-bottom: var(--sp-3); overflow-x: auto;
+  border-radius: var(--r-md); background: #fbfaf7; border: 1px solid var(--line); color: #5b616b;
+}
+.math-preview.dark { background: #1f2226; color: #aeb4bd; }
+.math-preview img { display: block; height: auto; }
+.math-input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; resize: vertical; min-height: 72px; }
+.math-groups { margin: var(--sp-3) 0 var(--sp-2); }
+.math-keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 6px; max-height: 168px; overflow-y: auto; padding: 2px; }
+.math-key {
+  min-height: 40px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--ink);
+  font-size: 16px; font-family: 'Cambria Math', 'STIX Two Math', 'Times New Roman', serif; white-space: nowrap;
+}
+.math-key:hover { background: var(--surface-2); }
+.math-key:active { transform: scale(0.96); }
+.math-examples { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--sp-2); }
+.math-style { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-top: var(--sp-4); }
+.math-style .swatch { width: 28px; height: 28px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15); }
+
+.graph-layout { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+.graph-stage { display: grid; gap: var(--sp-2); }
+.graph-preview {
+  width: 100%; border-radius: var(--r-md); border: 1px solid var(--line); background: #fbfaf7; overflow: hidden;
+  touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none;
+}
+.graph-preview:active { cursor: grabbing; }
+.graph-preview.dark { background: #1f2226; }
+.graph-preview svg { display: block; width: 100%; height: 100%; }
+.graph-tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
+.graph-tools .icon-btn { font-size: 20px; font-weight: 600; border: 1px solid var(--line); }
+.graph-check { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); color: var(--muted); margin-left: auto; }
+.graph-side { display: grid; gap: var(--sp-3); min-width: 0; }
+.graph-lines { display: grid; gap: var(--sp-2); }
+.graph-line-row { display: flex; align-items: center; gap: 6px; }
+.graph-dot { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.5); }
+.graph-input { min-height: 40px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; }
+.graph-error { margin: 4px 0 0 28px; font-size: 12px; }
+.graph-help { line-height: 1.45; }
+.sel-bar .sel-edit { font-weight: 700; }
+@media (max-width: 720px) {
+  .graph-layout { grid-template-columns: 1fr; }
+  .modal.math-dialog, .modal.graph-dialog { padding: var(--sp-4); }
+}

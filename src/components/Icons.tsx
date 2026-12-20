@@ -70,3 +70,5 @@ export const IconMoon = I(<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z
 export const IconMonitor = I(<><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></>)
 /** A page with a tick: "check my work". */
 export const IconCheckWork = I(<><path d="M6 3h9l4 4v14H6z" /><path d="M15 3v4h4" /><path d="M9 14l2.2 2.2L16 11.4" /></>)
+export const IconSigma = I(<><path d="M18 5H6l6 7-6 7h12" /></>)
+export const IconGraph = I(<><path d="M4 3v18h17" /><path d="M7 17c2-9 4-11 6-6s4 3 7-6" /></>)
