@@ -39,6 +39,10 @@ import {
 } from './Extras'
 import { PasswordDialog } from '../components/PasswordDialog'
 import { CropDialog, applyCrop } from '../components/CropDialog'
+import { MathDialog, type MathResult } from '../components/MathDialog'
+import { GraphDialog, GRAPH_H, GRAPH_W } from '../components/GraphDialog'
+import { graphImage, type GraphSpec } from '../lib/graph'
+import { latexToImage } from '../lib/math'
 import { snapHighlight, textLinesNow, warmPdfText } from '../lib/hlsnap'
 import { checkLock, isUnlocked, markUnlocked } from '../lib/lock'
 import { searchPage, type Hit } from '../lib/search'
@@ -176,6 +180,13 @@ function applyTransform(page: Page, sel: Selection, t: Transform): Page {
   }
 }
 
+/** The selected equation or graph, when that is the whole selection. */
+function selectedSpecial(page: Page | undefined, sel: Selection): ImageItem | undefined {
+  if (!page || sel.images.size !== 1 || sel.strokes.size || sel.texts.size) return undefined
+  const im = page.images?.find((i) => sel.images.has(i.id))
+  return im && (im.math || im.graph) ? im : undefined
+}
+
 function takeSelection(page: Page, sel: Selection): Clip {
   return {
     strokes: page.strokes.filter((s) => sel.strokes.has(s.id)),
@@ -285,6 +296,9 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const [selection, setSelection] = useState<Selection | null>(null)
   const [editingText, setEditingText] = useState<{ pageId: string; id: string; before: Page } | null>(null)
   const [cropping, setCropping] = useState<{ pageId: string; id: string } | null>(null)
+  /** The equation or graph dialog: `id` set when editing one already on the page. */
+  const [mathEdit, setMathEdit] = useState<{ pageId?: string; id?: string } | null>(null)
+  const [graphEdit, setGraphEdit] = useState<{ pageId?: string; id?: string } | null>(null)
   const [pdfTextSel, setPdfTextSel] = useState<{ pageId: string; lines: TextLine[]; x: number; y: number } | null>(null)
   /** Insert space: the next vertical drag on a page pushes everything below down (or pulls it up). */
   const [spaceMode, setSpaceMode] = useState(false)
@@ -1223,6 +1237,74 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     setToolState('lasso')
     setSelection(sel)
   }
+  /** Puts a new picture in the middle of the view and selects it, so it can be moved and resized. */
+  const placeAtCenter = (make: (c: { page: Page; x: number; y: number }) => ImageItem) => {
+    const c = viewCenter()
+    if (!c) return
+    const item = make(c)
+    // Don't land on top of something inserted the same way: step down until the spot is free.
+    const others = c.page.images ?? []
+    const ph = pageH(c.page)
+    for (let n = 0; n < 12; n++) {
+      const hit = others.find((o) => item.x < o.x + o.w && o.x < item.x + item.w && item.y < o.y + o.h && o.y < item.y + item.h)
+      if (!hit || hit.y + hit.h + 16 + item.h > ph) break
+      item.y = hit.y + hit.h + 16
+    }
+    commit({ ...c.page, images: [...others, item] })
+    const sel = emptySel(c.page.id)
+    sel.images.add(item.id)
+    setToolState('lasso')
+    setSelection(sel)
+  }
+  const isDarkPage = (pageId?: string) => {
+    const p = pageId ? getPage(pageId) : pagesRef.current[currentPageRef.current]
+    return p?.paperColor === 'dark' && !p.pdf && !p.bgFileId
+  }
+  const editedImage = (e: { pageId?: string; id?: string } | null) => {
+    const page = e?.pageId ? getPage(e.pageId) : undefined
+    return { page, im: e?.id ? page?.images?.find((i) => i.id === e.id) : undefined }
+  }
+  const saveMath = async (r: MathResult) => {
+    const { page, im } = editedImage(mathEdit)
+    setMathEdit(null)
+    if (page && im) {
+      // Keep any resizing the person did: scale the new picture the same way.
+      let k = 1
+      if (im.math) k = im.w / (await latexToImage(im.math.tex, im.math.color, im.math.size).then((o) => o.w, () => im.w))
+      const w = r.w * k
+      const h = r.h * k
+      const next = { ...im, src: r.src, math: r.math, w, h, y: im.y + (im.h - h) / 2 }
+      const fresh = getPage(page.id) ?? page
+      commit({ ...fresh, images: fresh.images?.map((i) => (i.id === im.id ? next : i)) })
+      setSelection(selRef.current ? { ...selRef.current } : null)
+      return
+    }
+    placeAtCenter((c) => {
+      // Shrink an equation wider than the page.
+      const k = Math.min(1, (pageW(c.page) - 40) / r.w)
+      const w = r.w * k
+      const h = r.h * k
+      return { id: newId(), x: Math.max(20, Math.min(pageW(c.page) - w - 20, c.x - w / 2)), y: c.y - h / 2, w, h, src: r.src, math: r.math }
+    })
+  }
+  const saveGraph = (spec: GraphSpec) => {
+    const { page, im } = editedImage(graphEdit)
+    setGraphEdit(null)
+    if (page && im) {
+      // Redrawn at its size on the page, so text stays sharp after resizing.
+      const next = { ...im, src: graphImage(spec, im.w, im.h), graph: spec, crop: undefined }
+      commit({ ...page, images: page.images?.map((i) => (i.id === im.id ? next : i)) })
+      setSelection(selRef.current ? { ...selRef.current } : null)
+      return
+    }
+    placeAtCenter((c) => {
+      const pw = pageW(c.page)
+      const w = Math.min(GRAPH_W, pw - 40)
+      const h = (w * GRAPH_H) / GRAPH_W
+      const x = Math.min(pw - w - 20, Math.max(20, c.x - w / 2))
+      return { id: newId(), x, y: Math.max(20, c.y - h / 2), w, h, src: graphImage(spec, w, h), graph: spec }
+    })
+  }
   const unlockAll = () => {
     const page = pagesRef.current[currentPageRef.current]
     if (!page) return
@@ -1298,6 +1380,15 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       strokes: page.strokes.map((s) => (sel.strokes.has(s.id) ? { ...s, color, fill: s.fill ? `${color}33` : undefined } : s)),
       texts: page.texts?.map((t) => (sel.texts.has(t.id) ? { ...t, color } : t)),
     })
+    // Typed equations are redrawn in the new colour.
+    const eqs = (page.images ?? []).filter((i) => sel.images.has(i.id) && i.math)
+    if (eqs.length)
+      void Promise.all(eqs.map((i) => latexToImage(i.math!.tex, color, i.math!.size).then((r) => [i.id, r.src] as const, () => null))).then((done) => {
+        const fresh = getPage(page.id)
+        const srcs = new Map(done.filter((d) => d !== null))
+        if (!fresh || !srcs.size) return
+        commit({ ...fresh, images: fresh.images?.map((i) => (srcs.has(i.id) && i.math ? { ...i, src: srcs.get(i.id)!, math: { ...i.math, color } } : i)) })
+      })
   }
 
   const pasteClip = (clip: Clip) => {
@@ -2661,6 +2752,8 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
               s={settings}
               set={set}
               onInsertImage={(f) => void insertImage(f)}
+              onInsertMath={() => setMathEdit({})}
+              onInsertGraph={() => setGraphEdit({})}
               onEyedropper={() => void startEyedropper()}
               ruler={!!ruler}
               onRuler={() => {
@@ -2852,10 +2945,18 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                         }
                         onSnapshot={() => void snapshotSelection()}
                         onCrop={
-                          selection.images.size === 1 && !selection.strokes.size && !selection.texts.size
+                          selection.images.size === 1 && !selection.strokes.size && !selection.texts.size && !selectedSpecial(selPage, selection)
                             ? () => setCropping({ pageId: selection.pageId, id: [...selection.images][0] })
                             : undefined
                         }
+                        onEdit={(() => {
+                          const im = selectedSpecial(selPage, selection)
+                          if (!im) return undefined
+                          const at = { pageId: selection.pageId, id: im.id }
+                          return im.math
+                            ? { label: tr('Edit equation'), run: () => setMathEdit(at) }
+                            : { label: tr('Edit graph'), run: () => setGraphEdit(at) }
+                        })()}
                         onToText={selPage?.strokes.some((s) => selection.strokes.has(s.id) && s.tool === 'pen' && !s.shape) ? () => void convertToText() : undefined}
                       />
                     )}
@@ -2906,6 +3007,38 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
               onClose={() => setGalleryOpen(false)}
             />
           )}
+          {mathEdit &&
+            (() => {
+              const { im } = editedImage(mathEdit)
+              const dark = isDarkPage(mathEdit.pageId)
+              const pen = settings.penColor
+              // Dark ink on dark paper would be invisible, so start with white there.
+              const fallback = dark && ['#1d1d1f', '#000000'].includes(pen.toLowerCase()) ? '#ffffff' : pen
+              return (
+                <MathDialog
+                  initial={im?.math}
+                  colors={[...new Set([...PEN_COLORS, fallback])]}
+                  defaultColor={fallback}
+                  dark={dark}
+                  onInsert={(r) => void saveMath(r)}
+                  onClose={() => setMathEdit(null)}
+                />
+              )
+            })()}
+          {graphEdit &&
+            (() => {
+              const { im } = editedImage(graphEdit)
+              return (
+                <GraphDialog
+                  initial={im?.graph}
+                  w={im?.w}
+                  h={im?.h}
+                  dark={isDarkPage(graphEdit.pageId)}
+                  onInsert={saveGraph}
+                  onClose={() => setGraphEdit(null)}
+                />
+              )
+            })()}
           {cropping &&
             (() => {
               const page = getPage(cropping.pageId)

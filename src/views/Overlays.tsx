@@ -143,6 +143,8 @@ export function SelectionFrame(props: {
   onAi?: () => void
   /** Shown when the selection is a single picture. */
   onCrop?: () => void
+  /** Shown when the selection is one equation or graph: open it for editing. */
+  onEdit?: { label: string; run: () => void }
   /** Shown when the selection has handwriting: level it out. */
   onStraighten?: () => void
   /** Save the selected area as a picture. */
@@ -169,6 +171,7 @@ export function SelectionFrame(props: {
           <button key={c} className="color" style={{ background: c }} aria-label={`Recolor ${c}`} onClick={() => props.onColor(c)} />
         ))}
         <span className="sel-sep" />
+        {props.onEdit && <button className="sel-edit" onClick={props.onEdit.run}>{props.onEdit.label}</button>}
         <button onClick={() => props.onAction('copy')}>Copy</button>
         <button onClick={() => props.onAction('cut')}>Cut</button>
         <button onClick={() => props.onAction('duplicate')}>Duplicate</button>

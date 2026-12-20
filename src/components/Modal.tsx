@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom'
 import { Fragment, useEffect, type ReactNode } from 'react'
 import { t as tr } from '../lib/i18n'
 
-export function Modal(props: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+export function Modal(props: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; className?: string }) {
   const { onClose } = props
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -12,7 +12,7 @@ export function Modal(props: { title: string; onClose: () => void; children: Rea
   // Rendered at the end of the page so toolbars and panels with their own stacking can't clip it.
   return createPortal(
     <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={tr(props.title)}>
+      <div className={`modal ${props.className ?? ''}`} role="dialog" aria-modal="true" aria-label={tr(props.title)}>
         <h2>{tr(props.title)}</h2>
         <div className="modal-body">{props.children}</div>
         {props.footer && <div className="modal-footer">{props.footer}</div>}
