@@ -8,6 +8,7 @@ import { HistoryDialog } from '../components/HistoryDialog'
 import { SignatureDialog } from '../components/SignatureDialog'
 import { exportMarkdownZip } from '../lib/mdexport'
 import { FormLayer } from './FormLayer'
+import { SplitPane, splitKey } from './SplitPane'
 import { drawStroke, hitsStroke } from '../lib/ink'
 import {
   cutStroke, imageBox, inBox, isScribble, pointInPolygon, scribbleCovers, recognizeShape, shapePoints, strokeBox, textBox, transformImage,
@@ -296,6 +297,14 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
     toastTimer.current = window.setTimeout(() => setBusy(null), 2200)
   }
   const [pickNotebook, setPickNotebook] = useState<{ title: string; onPick: (n: Notebook) => void } | null>(null)
+  const openSplitPicker = () =>
+    setPickNotebook({
+      title: 'Open beside this notebook',
+      onPick: (n) => {
+        localStorage.setItem(splitKey(id), n.id)
+        setSplitWith(n.id)
+      },
+    })
   const [prompt, setPrompt] = useState<{ title: string; label: string; initial: string; onSubmit: (v: string) => void } | null>(null)
   const pdfInput = useRef<HTMLInputElement>(null)
   const [selection, setSelection] = useState<Selection | null>(null)
@@ -396,6 +405,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const [signOpen, setSignOpen] = useState(false)
   const [formMode, setFormMode] = useState(false)
   const [hasForms, setHasForms] = useState(false)
+  const [splitWith, setSplitWith] = useState<string | null>(() => localStorage.getItem(splitKey(id)))
   // Offer "Fill in PDF form" only for notebooks with fillable PDF pages.
   const pdfKey = pages.map((p) => (p.pdf ? `${p.pdf.fileId}:${p.pdf.index}` : '')).filter(Boolean).join()
   useEffect(() => {
@@ -2562,6 +2572,20 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         <button className={`icon-btn ${sidebar ? 'on' : ''}`} aria-label={tr('Show pages')} title={tr('Pages and outline')} onClick={() => setSidebar((v) => !v)}>
           <IconPages />
         </button>
+        {!compact && (
+          <button
+            className={`icon-btn ${splitWith ? 'on' : ''}`}
+            aria-label={tr('Split view')}
+            aria-pressed={!!splitWith}
+            title={tr('Open another notebook beside this one')}
+            onClick={() => (splitWith ? (localStorage.removeItem(splitKey(id)), setSplitWith(null)) : openSplitPicker())}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2.5" />
+              <path d="M12 4v16" />
+            </svg>
+          </button>
+        )}
         {nb && (
           <input
             className="title-input"
@@ -2679,6 +2703,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                 ...(nb?.kind === 'whiteboard' ? [] : [{ label: 'Insert template page…', onSelect: () => setGalleryOpen(true) }]),
                 ...(hasForms ? [{ label: 'Fill in PDF form', on: formMode, onSelect: () => setFormMode((v) => !v) }] : []),
                 { label: 'Add signature…', onSelect: () => setSignOpen(true) },
+                { label: splitWith ? 'Close split view' : 'Split view: open a notebook beside this…', on: !!splitWith, onSelect: () => (splitWith ? (localStorage.removeItem(splitKey(id)), setSplitWith(null)) : openSplitPicker()) },
                 { label: nb?.layers?.length ? `Layers (${nb.layers.length + 1})…` : 'Layers…', onSelect: () => setLayersOpen(true) },
                 ...(readClip() ? [{ label: 'Paste', onSelect: () => pasteClip(readClip()!) }] : []),
                 { label: 'New flashcard…', onSelect: () => setCardDraft({}) },
@@ -2739,7 +2764,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
           onClose={() => setFindOpen(false)}
         />
       )}
-      <div className="ed-body">
+      <div className={`ed-body ${splitWith ? 'split' : ''}`}>
         {sidebar && (
           <Sidebar
             pages={pages}
@@ -3133,6 +3158,16 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
             />
           )}
         </div>
+        {splitWith && (
+          <SplitPane
+            notebookId={splitWith}
+            onPick={openSplitPicker}
+            onClose={() => {
+              localStorage.removeItem(splitKey(id))
+              setSplitWith(null)
+            }}
+          />
+        )}
       </div>
 
       {templateDialog && cur && (
