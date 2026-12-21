@@ -1,12 +1,12 @@
 import { Hono, type Context } from 'hono'
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
-import { createHash, createHmac, randomBytes } from 'node:crypto'
+import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { env } from '../env.js'
 import { z } from 'zod'
 import { nanoid } from 'nanoid'
 import { db, schema } from '../db/client.js'
-import { readSession } from '../auth.js'
-import { requireAuth, type AppEnv } from '../http.js'
+import { rateLimit, readSession } from '../auth.js'
+import { clientIp, requireAuth, type AppEnv } from '../http.js'
 import { json } from '../validate.js'
 import { signedGetUrl } from './files.js'
 
@@ -19,6 +19,44 @@ async function liveShare(token: string): Promise<Share | null> {
   if (!TOKEN.test(token)) return null
   const [row] = await (await db()).select().from(schema.shares).where(eq(schema.shares.token, token))
   return row && !row.revoked ? row : null
+}
+
+// ---------------- passcodes ----------------
+
+export function hashPasscode(code: string) {
+  const salt = randomBytes(16).toString('base64url')
+  return `${salt}:${scryptSync(code, salt, 32).toString('base64url')}`
+}
+
+function checkPasscode(code: string, stored: string) {
+  const [salt, hash] = stored.split(':')
+  if (!salt || !hash) return false
+  const a = scryptSync(code, salt, 32)
+  const b = Buffer.from(hash, 'base64url')
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
+/**
+ * After the right passcode, the viewer gets this key and sends it back in the
+ * X-Share-Unlock header. It is tied to the current passcode, so changing or
+ * removing the passcode locks everyone out again.
+ */
+const unlockKey = (sh: Share) => createHmac('sha256', env.AUTH_SECRET).update(`share-unlock:${sh.token}:${sh.passcodeHash}`).digest('base64url')
+
+/** True when this request may see the shared notebook: no passcode, the owner, or a valid unlock key. */
+async function passcodeOk(c: Context, sh: Share) {
+  if (!sh.passcodeHash) return true
+  const s = await readSession(c)
+  if (s?.userId === sh.userId) return true
+  const got = c.req.header('x-share-unlock') ?? ''
+  const want = unlockKey(sh)
+  return got.length === want.length && timingSafeEqual(Buffer.from(got), Buffer.from(want))
+}
+
+/** A live share this request may open, or null (same "not found" either way, so tokens can't be probed). */
+async function openShare(c: Context, token: string) {
+  const sh = await liveShare(token)
+  return sh && (await passcodeOk(c, sh)) ? sh : null
 }
 
 export async function notebookOf(userId: string, id: string) {
@@ -76,7 +114,7 @@ async function sharedFileKeys(ownerId: string, nb: NotebookData, pages: PageData
 async function commentAccess(c: Context, ownerId: string | undefined, notebookId: string, token: string | undefined) {
   const s = await readSession(c)
   if (token) {
-    const sh = await liveShare(token)
+    const sh = await openShare(c, token)
     if (!sh || sh.notebookId !== notebookId) return null
     return { ownerId: sh.userId, session: s, isOwner: s?.userId === sh.userId, canWrite: sh.allowComments || s?.userId === sh.userId }
   }
@@ -102,6 +140,12 @@ export async function teamEditAllowed(token: string, userId: string | undefined)
 
 export const share = new Hono<AppEnv>()
 
+/** What the owner's apps see about a link: never the passcode hash. */
+function publicShare(sh: Pick<Share, 'token' | 'userId' | 'notebookId' | 'allowCopy' | 'allowComments' | 'allowEdit' | 'passcodeHash'>) {
+  const { passcodeHash, ...rest } = sh
+  return { ...rest, hasPasscode: !!passcodeHash }
+}
+
 // ---------------- links (owner side) ----------------
 
 share.post(
@@ -113,11 +157,14 @@ share.post(
       allowCopy: z.boolean().optional(),
       allowComments: z.boolean().optional(),
       allowEdit: z.boolean().optional(),
+      /** A new passcode, or null to remove it. Left out = unchanged. */
+      passcode: z.string().trim().min(4).max(64).nullable().optional(),
     }),
   ),
   async (c) => {
     const userId = c.get('session').userId
-    const { notebookId, allowCopy, allowComments, allowEdit } = c.req.valid('json')
+    const { notebookId, allowCopy, allowComments, allowEdit, passcode } = c.req.valid('json')
+    const pass = passcode === undefined ? {} : { passcodeHash: passcode === null ? null : hashPasscode(passcode) }
     const nb = await notebookOf(userId, notebookId)
     if (!nb) return c.json({ error: 'Sync this notebook first, then share it' }, 404)
     if (nb.lock) return c.json({ error: 'Locked notebooks cannot be shared' }, 403)
@@ -132,8 +179,8 @@ share.post(
         allowComments: allowComments ?? cur.allowComments,
         allowEdit: allowEdit ?? cur.allowEdit,
       }
-      await d.update(schema.shares).set(next).where(eq(schema.shares.token, cur.token))
-      return c.json({ ...cur, ...next })
+      await d.update(schema.shares).set({ ...next, ...pass }).where(eq(schema.shares.token, cur.token))
+      return c.json(publicShare({ ...cur, ...next, ...pass }))
     }
     const row = {
       token: randomBytes(18).toString('base64url'),
@@ -142,9 +189,10 @@ share.post(
       allowCopy: allowCopy ?? true,
       allowComments: allowComments ?? true,
       allowEdit: allowEdit ?? false,
+      passcodeHash: pass.passcodeHash ?? null,
     }
     await d.insert(schema.shares).values(row)
-    return c.json(row)
+    return c.json(publicShare(row))
   },
 )
 
@@ -159,6 +207,7 @@ share.get('/mine', requireAuth, async (c) => {
       allowCopy: schema.shares.allowCopy,
       allowComments: schema.shares.allowComments,
       allowEdit: schema.shares.allowEdit,
+      passcodeHash: schema.shares.passcodeHash,
     })
     .from(schema.shares)
     .where(and(eq(schema.shares.userId, userId), eq(schema.shares.revoked, false)))
@@ -174,7 +223,7 @@ share.get('/mine', requireAuth, async (c) => {
     const nb = await notebookOf(v.ownerId, v.notebookId)
     if (nb && !nb.trashedAt) withMe.push({ token: v.token, title: nb.title ?? 'Untitled', ownerName: v.ownerName ?? 'Someone', visitedAt: v.visitedAt })
   }
-  return c.json({ mine, withMe })
+  return c.json({ mine: mine.map(({ passcodeHash, ...m }) => ({ ...m, hasPasscode: !!passcodeHash })), withMe })
 })
 
 share.delete('/:token', requireAuth, async (c) => {
@@ -198,9 +247,22 @@ share.delete('/:token/visit', requireAuth, async (c) => {
 
 // ---------------- viewing (anyone with the link) ----------------
 
+/** Enter a link's passcode; returns the key to send as X-Share-Unlock. */
+share.post('/:token/unlock', json(z.object({ passcode: z.string().max(64) })), async (c) => {
+  const sh = await liveShare(c.req.param('token'))
+  if (!sh) return c.json({ error: 'This link was turned off or never existed' }, 404)
+  if (!sh.passcodeHash) return c.json({ unlock: '' })
+  // Slow down guessing: per link and per address.
+  const ok = (await rateLimit(`share-pass:${sh.token}`, 30, 15 * 60)) && (await rateLimit(`share-pass-ip:${clientIp(c)}`, 60, 15 * 60))
+  if (!ok) return c.json({ error: 'Too many tries. Wait a few minutes and try again.' }, 429)
+  if (!checkPasscode(c.req.valid('json').passcode.trim(), sh.passcodeHash)) return c.json({ error: 'That passcode is not right' }, 403)
+  return c.json({ unlock: unlockKey(sh) })
+})
+
 share.get('/:token', async (c) => {
   const sh = await liveShare(c.req.param('token'))
   if (!sh) return c.json({ error: 'This link was turned off or never existed' }, 404)
+  if (!(await passcodeOk(c, sh))) return c.json({ error: 'This notebook needs a passcode', needPasscode: true }, 401)
   const nb = await notebookOf(sh.userId, sh.notebookId)
   if (!nb || nb.trashedAt || nb.lock) return c.json({ error: 'This notebook is no longer shared' }, 404)
   const d = await db()
@@ -231,7 +293,7 @@ share.get('/:token', async (c) => {
 
 /** A short-lived download link for a PDF or template used by the shared notebook. */
 share.get('/:token/file', async (c) => {
-  const sh = await liveShare(c.req.param('token'))
+  const sh = await openShare(c, c.req.param('token'))
   if (!sh) return c.json({ error: 'Not found' }, 404)
   const key = c.req.query('key') ?? ''
   const nb = await notebookOf(sh.userId, sh.notebookId)
@@ -266,7 +328,7 @@ share.post(
   requireAuth,
   json(z.object({ pageId: z.string().min(1).max(64), add: z.array(strokeIn).max(50).default([]), remove: z.array(z.string().max(64)).max(200).default([]) })),
   async (c) => {
-    const sh = await liveShare(c.req.param('token'))
+    const sh = await openShare(c, c.req.param('token'))
     if (!sh || !sh.allowEdit) return c.json({ error: 'This link does not allow editing' }, 403)
     if ((await teamEditAllowed(sh.token, c.get('session').userId)) === false) return c.json({ error: 'Your role in this team can view but not edit' }, 403)
     const { pageId, add, remove } = c.req.valid('json')
@@ -309,7 +371,7 @@ live.post('/ticket', json(z.object({ notebookId: z.string().min(1).max(64), toke
   let ownerId: string
   let canEdit = false
   if (token) {
-    const sh = await liveShare(token)
+    const sh = await openShare(c, token)
     if (!sh || sh.notebookId !== notebookId) return c.json({ error: 'Not found' }, 404)
     ownerId = sh.userId
     canEdit = sh.allowEdit && !!s && (await teamEditAllowed(sh.token, s.userId)) !== false

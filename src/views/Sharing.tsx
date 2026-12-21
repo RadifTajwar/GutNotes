@@ -23,6 +23,7 @@ interface ShareInfo {
   allowCopy: boolean
   allowComments: boolean
   allowEdit: boolean
+  hasPasscode?: boolean
 }
 
 export const shareUrl = (token: string) => `${location.origin}${location.pathname}#/s/${token}`
@@ -35,8 +36,9 @@ export function ShareDialog({ nb, onClose }: { nb: Notebook; onClose: () => void
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
 
+  const [passDraft, setPassDraft] = useState<string | null>(null)
   const save = useCallback(
-    async (patch: Partial<ShareInfo> = {}) => {
+    async (patch: Partial<ShareInfo> & { passcode?: string | null } = {}) => {
       setBusy(true)
       setError('')
       try {
@@ -112,6 +114,35 @@ export function ShareDialog({ nb, onClose }: { nb: Notebook; onClose: () => void
             <input type="checkbox" checked={info.allowCopy} disabled={busy} onChange={(e) => void save({ allowCopy: e.target.checked })} />
             Viewers can copy it to their own library
           </label>
+          <div className="share-pass">
+            <label className="opt-check">
+              <input
+                type="checkbox"
+                checked={!!info.hasPasscode || passDraft !== null}
+                disabled={busy}
+                onChange={(e) => (e.target.checked ? setPassDraft('') : (setPassDraft(null), info.hasPasscode && void save({ passcode: null })))}
+              />
+              Ask for a passcode before opening
+            </label>
+            {passDraft !== null ? (
+              <form
+                className="share-pass-row"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (passDraft.trim().length < 4) return
+                  void save({ passcode: passDraft.trim() }).then(() => setPassDraft(null))
+                }}
+              >
+                <input className="text-input" autoFocus autoComplete="off" aria-label="Passcode" placeholder="At least 4 characters" value={passDraft} onChange={(e) => setPassDraft(e.target.value)} />
+                <button className="btn primary" disabled={busy || passDraft.trim().length < 4}>Set</button>
+              </form>
+            ) : info.hasPasscode ? (
+              <p className="muted share-pass-row">
+                Passcode is on. Send it separately from the link.{' '}
+                <button className="link-btn" onClick={() => setPassDraft('')}>Change</button>
+              </p>
+            ) : null}
+          </div>
           <p className="muted" style={{ margin: '10px 0' }}>Viewers see your latest synced changes when they open or refresh the link.</p>
           <button className="btn danger" disabled={busy} onClick={() => void revoke()}>
             Turn off link

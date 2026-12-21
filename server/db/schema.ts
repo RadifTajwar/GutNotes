@@ -55,6 +55,8 @@ export const shares = pgTable(
     allowComments: boolean('allow_comments').notNull().default(true),
     /** Signed-in people with the link can draw on the pages too. */
     allowEdit: boolean('allow_edit').notNull().default(false),
+    /** Optional passcode viewers must enter (scrypt `salt:hash`). Null = open to anyone with the link. */
+    passcodeHash: text('passcode_hash'),
     revoked: boolean('revoked').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
