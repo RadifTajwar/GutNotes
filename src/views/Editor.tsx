@@ -22,7 +22,7 @@ import {
 import { PageView, type PageHandle } from './PageView'
 import { SelectionFrame, TextLayer } from './Overlays'
 import { DEFAULT_SETTINGS, PEN_COLORS, SIZES, Toolbar, type ToolSettings } from './Toolbar'
-import { Menu, Modal } from '../components/Modal'
+import { Menu, Modal, type MenuItem } from '../components/Modal'
 import { PaperPreview } from '../components/PaperPreview'
 import { IconBack, IconMinus, IconMore, IconPages, IconPlus, IconRedo, IconSearch, IconStylus, IconUndo, IconEye, IconPresent, IconMic, IconTimer, IconShare, IconComment, IconSparkle, IconCheckWork } from '../components/Icons'
 import { dropboxEnabled, googleDriveEnabled, saveToDropbox, saveToGoogleDrive } from '../lib/clouddrive'
@@ -38,6 +38,10 @@ import { ThemeSwitch } from '../components/ThemeSwitch'
 import { COMPACT, PHONE, useMedia } from '../lib/media'
 import { getTheme, setTheme } from '../lib/theme'
 import { IconMoon, IconSun, IconMonitor } from '../components/Icons'
+import {
+  MiCard, MiCards, MiClear, MiCloud, MiForm, MiHistory, MiImage, MiKeyboard, MiLayers, MiMarkdown, MiPagePlus, MiPaper, MiPaste, MiPdf, MiPrint,
+  MiScan, MiScrollH, MiScrollV, MiSignature, MiSpace, MiSplit, MiTemplate, MiTrash, MiUnlock, MiVideo, MiZoomIn, MiZoomOut,
+} from '../components/MenuIcons'
 import { FindBar } from './FindBar'
 import {
   ElementsPanel, nearRuler, normalizeClip, saveElement, snapToRuler, StickyLayer, STICKY_COLORS, TapeLayer, Ruler, ZoomWindow,
@@ -2541,26 +2545,72 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const themeNow = getTheme()
   const ThemeIcon = themeNow === 'dark' ? IconMoon : themeNow === 'light' ? IconSun : IconMonitor
   // Tablets and phones keep the essentials in the top bar and move the rest into More.
-  const compactItems = !compact
+  const ic = { width: 18, height: 18 }
+  const compactItems: MenuItem[] = !compact
     ? []
     : [
-        ...(phone ? [{ label: stylusOnly ? 'Stylus only: on' : 'Stylus only: off', on: stylusOnly, icon: <IconStylus width={18} height={18} />, onSelect: () => setStylusOnly((v) => !v) }] : []),
-        ...(phone ? [{ label: 'Check my work', on: aiOpen && aiTab === 'tutor', icon: <IconCheckWork width={18} height={18} />, onSelect: () => (aiOpen && aiTab === 'tutor' ? setAiOpen(false) : openAi('tutor')) }] : []),
-        ...(phone ? [{ label: 'AI assistant', on: aiOpen, icon: <IconSparkle width={18} height={18} />, onSelect: () => (aiOpen ? setAiOpen(false) : openAi(selection ? 'selection' : 'ask')) }] : []),
-        { label: openComments ? `Comments (${openComments})` : 'Comments', on: commentsOpen, icon: <IconComment width={18} height={18} />, onSelect: () => (setCommentsOpen((v) => !v), setPlacingComment(false), setAiOpen(false)) },
-        { label: 'Find in notebook', on: findOpen, icon: <IconSearch width={18} height={18} />, onSelect: () => setFindOpen((v) => !v) },
-        { label: recStart ? 'Recording audio' : 'Audio recordings', on: audioOpen, icon: <IconMic width={18} height={18} />, onSelect: () => setAudioOpen((v) => !v) },
-        { label: 'Stopwatch and timer', on: timerOpen, icon: <IconTimer width={18} height={18} />, onSelect: () => setTimerOpen((v) => !v) },
-        { label: 'Read-only mode', on: readOnly, icon: <IconEye width={18} height={18} />, onSelect: () => setReadOnly((v) => !v) },
-        { label: 'Present', icon: <IconPresent width={18} height={18} />, onSelect: () => void togglePresent() },
-        { label: 'Zoom in', icon: <IconPlus width={18} height={18} />, onSelect: () => zoomTo(zoom * 1.2) },
-        { label: 'Zoom out', icon: <IconMinus width={18} height={18} />, onSelect: () => zoomTo(zoom / 1.2) },
+        ...(phone ? [{ tile: true, label: 'Stylus only', on: stylusOnly, icon: <IconStylus {...ic} />, onSelect: () => setStylusOnly((v) => !v) }] : []),
+        ...(phone ? [{ tile: true, label: 'Check my work', on: aiOpen && aiTab === 'tutor', icon: <IconCheckWork {...ic} />, onSelect: () => (aiOpen && aiTab === 'tutor' ? setAiOpen(false) : openAi('tutor')) }] : []),
+        ...(phone ? [{ tile: true, label: 'AI assistant', on: aiOpen, icon: <IconSparkle {...ic} />, onSelect: () => (aiOpen ? setAiOpen(false) : openAi(selection ? 'selection' : 'ask')) }] : []),
+        { tile: true, label: openComments ? `Comments (${openComments})` : 'Comments', on: commentsOpen, icon: <IconComment {...ic} />, onSelect: () => (setCommentsOpen((v) => !v), setPlacingComment(false), setAiOpen(false)) },
+        { tile: true, label: 'Find', on: findOpen, icon: <IconSearch {...ic} />, onSelect: () => setFindOpen((v) => !v) },
+        { tile: true, label: recStart ? 'Recording' : 'Audio', on: audioOpen, icon: <IconMic {...ic} />, onSelect: () => setAudioOpen((v) => !v) },
+        { tile: true, label: 'Timer', on: timerOpen, icon: <IconTimer {...ic} />, onSelect: () => setTimerOpen((v) => !v) },
+        { tile: true, label: 'Read-only', on: readOnly, icon: <IconEye {...ic} />, onSelect: () => setReadOnly((v) => !v) },
+        { tile: true, label: 'Present', icon: <IconPresent {...ic} />, onSelect: () => void togglePresent() },
+        { tile: true, label: 'Zoom in', icon: <MiZoomIn {...ic} />, onSelect: () => zoomTo(zoom * 1.2) },
+        { tile: true, label: 'Zoom out', icon: <MiZoomOut {...ic} />, onSelect: () => zoomTo(zoom / 1.2) },
         {
-          label: themeNow === 'dark' ? 'Appearance: Dark' : themeNow === 'light' ? 'Appearance: Light' : 'Appearance: Match system',
-          icon: <ThemeIcon width={18} height={18} />,
+          tile: true,
+          label: themeNow === 'dark' ? 'Dark theme' : themeNow === 'light' ? 'Light theme' : 'Auto theme',
+          icon: <ThemeIcon {...ic} />,
           onSelect: () => setTheme(themeNow === 'light' ? 'dark' : themeNow === 'dark' ? 'system' : 'light'),
         },
       ]
+  const board = nb?.kind === 'whiteboard'
+  const closeSplit = () => (localStorage.removeItem(splitKey(id)), setSplitWith(null))
+  const hasLocked = !!cur && (cur.strokes.some((x) => x.locked) || !!cur.images?.some((x) => x.locked))
+  const clip = readClip()
+  const pageMenu: MenuItem[] = [
+    ...compactItems,
+    // Page
+    ...(board ? [] : [{ section: 'Page', label: 'Add page after this one', icon: <MiPagePlus {...ic} />, onSelect: addPage }]),
+    { ...(board ? { section: 'Page' } : {}), label: 'Paper, size and template…', icon: <MiPaper {...ic} />, onSelect: () => setTemplateDialog(true) },
+    ...(board ? [] : [{ label: 'Insert template page…', icon: <MiTemplate {...ic} />, onSelect: () => setGalleryOpen(true) }]),
+    { label: 'Insert space…', icon: <MiSpace {...ic} />, onSelect: () => (setSpaceMode(true), showToast(tr('Drag down from where you want space (drag up to remove space)'))) },
+    { label: 'Page history…', icon: <MiHistory {...ic} />, onSelect: () => setHistoryOpen(true) },
+    ...(hasLocked ? [{ label: 'Unlock objects on this page', icon: <MiUnlock {...ic} />, onSelect: unlockAll }] : []),
+    { label: 'Clear this page', icon: <MiClear {...ic} />, onSelect: clearCurrentPage },
+    ...(pages.length > 1 ? [{ label: 'Delete this page', danger: true, icon: <MiTrash {...ic} />, onSelect: () => setConfirmDelete(currentPage) }] : []),
+    // Insert
+    ...(board ? [] : [{ label: 'Insert PDF pages…', icon: <MiPdf {...ic} />, onSelect: () => pdfInput.current?.click() }]).map((x) => ({ ...x, section: 'Insert' })),
+    { ...(board ? { section: 'Insert' } : {}), label: 'Add signature…', icon: <MiSignature {...ic} />, onSelect: () => setSignOpen(true) },
+    ...(hasForms ? [{ label: 'Fill in PDF form', on: formMode, icon: <MiForm {...ic} />, onSelect: () => setFormMode((v) => !v) }] : []),
+    { label: 'New flashcard…', icon: <MiCard {...ic} />, onSelect: () => setCardDraft({}) },
+    ...(nb?.cards?.length ? [{ label: 'Study flashcards', hint: String(nb.cards.length), icon: <MiCards {...ic} />, onSelect: () => setStudyOpen(true) }] : []),
+    ...(clip ? [{ label: 'Paste', icon: <MiPaste {...ic} />, onSelect: () => pasteClip(clip) }] : []),
+    // View
+    { section: 'View', label: splitWith ? 'Close split view' : 'Split view…', on: !!splitWith, icon: <MiSplit {...ic} />, onSelect: () => (splitWith ? closeSplit() : openSplitPicker()) },
+    { label: 'Layers…', hint: nb?.layers?.length ? String(nb.layers.length + 1) : undefined, icon: <MiLayers {...ic} />, onSelect: () => setLayersOpen(true) },
+    { label: horizontal ? 'Scroll pages vertically' : 'Scroll pages horizontally', icon: horizontal ? <MiScrollV {...ic} /> : <MiScrollH {...ic} />, onSelect: () => setHorizontal((v) => !v) },
+    // Export and share
+    { section: 'Export and share', label: 'Export as PDF', icon: <MiPdf {...ic} />, onSelect: () => void runExport('pdf') },
+    { label: 'Export as Markdown', icon: <MiMarkdown {...ic} />, onSelect: () => void runExport('markdown') },
+    { label: 'Save this page as image', icon: <MiImage {...ic} />, onSelect: () => void runExport('image') },
+    { label: 'Replay page as video…', icon: <MiVideo {...ic} />, onSelect: () => setReplayOpen(true) },
+    ...(googleDriveEnabled ? [{ label: 'Save PDF to Google Drive', icon: <MiCloud {...ic} />, onSelect: () => void saveToCloud('google') }] : []),
+    ...(dropboxEnabled ? [{ label: 'Save PDF to Dropbox', icon: <MiCloud {...ic} />, onSelect: () => void saveToCloud('dropbox') }] : []),
+    { label: 'Print…', icon: <MiPrint {...ic} />, onSelect: () => void runExport('print') },
+    // Settings and help
+    {
+      section: 'Settings and help',
+      label: 'Handwriting language…',
+      hint: OCR_LANGUAGES.find((l) => l.id === ocrLang)?.label ?? ocrLang,
+      icon: <MiScan {...ic} />,
+      onSelect: () => setLangDialog(true),
+    },
+    { label: 'Keyboard shortcuts', hint: '?', icon: <MiKeyboard {...ic} />, onSelect: () => setHelpOpen(true) },
+  ]
 
   return (
     <div className={`editor ${presenting ? 'presenting' : ''} ${readOnly ? 'read-only' : ''}`} ref={editorRef}>
@@ -2688,52 +2738,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
             {compact && openComments > 0 && <span className="badge">{openComments}</span>}
           </button>
           {pagesMenu && (
-            <Menu
-              className="ed-menu"
-              onClose={() => setPagesMenu(false)}
-              items={[
-                ...compactItems,
-                ...(nb?.kind === 'whiteboard'
-                  ? []
-                  : [
-                      { sep: compact, label: 'Add page after this one', onSelect: addPage },
-                      { label: 'Insert PDF pages…', onSelect: () => pdfInput.current?.click() },
-                    ]),
-                { label: 'Paper, size and template…', onSelect: () => setTemplateDialog(true) },
-                ...(nb?.kind === 'whiteboard' ? [] : [{ label: 'Insert template page…', onSelect: () => setGalleryOpen(true) }]),
-                ...(hasForms ? [{ label: 'Fill in PDF form', on: formMode, onSelect: () => setFormMode((v) => !v) }] : []),
-                { label: 'Add signature…', onSelect: () => setSignOpen(true) },
-                { label: splitWith ? 'Close split view' : 'Split view: open a notebook beside this…', on: !!splitWith, onSelect: () => (splitWith ? (localStorage.removeItem(splitKey(id)), setSplitWith(null)) : openSplitPicker()) },
-                { label: nb?.layers?.length ? `Layers (${nb.layers.length + 1})…` : 'Layers…', onSelect: () => setLayersOpen(true) },
-                ...(readClip() ? [{ label: 'Paste', onSelect: () => pasteClip(readClip()!) }] : []),
-                { label: 'New flashcard…', onSelect: () => setCardDraft({}) },
-                ...(nb?.cards?.length ? [{ label: `Study flashcards (${nb.cards.length})`, onSelect: () => setStudyOpen(true) }] : []),
-                { label: 'Clear this page', onSelect: clearCurrentPage },
-                { label: 'Page history…', onSelect: () => setHistoryOpen(true) },
-                {
-                  label: 'Insert space…',
-                  onSelect: () => {
-                    setSpaceMode(true)
-                    showToast(tr('Drag down from where you want space (drag up to remove space)'))
-                  },
-                },
-                ...(cur && (cur.strokes.some((x) => x.locked) || cur.images?.some((x) => x.locked)) ? [{ label: 'Unlock objects on this page', onSelect: unlockAll }] : []),
-                { label: horizontal ? 'Scroll pages vertically' : 'Scroll pages horizontally', onSelect: () => setHorizontal((v) => !v) },
-                {
-                  label: `Handwriting recognition: ${OCR_LANGUAGES.find((l) => l.id === ocrLang)?.label ?? ocrLang}…`,
-                  onSelect: () => setLangDialog(true),
-                },
-                { label: 'Keyboard shortcuts (?)', onSelect: () => setHelpOpen(true) },
-                { label: 'Export as PDF', onSelect: () => void runExport('pdf') },
-                { label: 'Export as Markdown', onSelect: () => void runExport('markdown') },
-                ...(googleDriveEnabled ? [{ label: 'Save PDF to Google Drive', onSelect: () => void saveToCloud('google') }] : []),
-                ...(dropboxEnabled ? [{ label: 'Save PDF to Dropbox', onSelect: () => void saveToCloud('dropbox') }] : []),
-                { label: 'Replay page as video…', onSelect: () => setReplayOpen(true) },
-                { label: 'Save this page as image', onSelect: () => void runExport('image') },
-                { label: 'Print…', onSelect: () => void runExport('print') },
-                ...(pages.length > 1 ? [{ label: 'Delete this page', danger: true, onSelect: () => setConfirmDelete(currentPage) }] : []),
-              ]}
-            />
+            <Menu className="ed-menu" onClose={() => setPagesMenu(false)} items={pageMenu} />
           )}
         </div>
         <input

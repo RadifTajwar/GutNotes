@@ -31,6 +31,12 @@ export interface MenuItem {
   icon?: ReactNode
   /** Shows the item as switched on. */
   on?: boolean
+  /** Starts a new titled group at this item (a heading, and a divider above it). */
+  section?: string
+  /** Short text on the right, such as a keyboard shortcut or the current value. */
+  hint?: string
+  /** Drawn as an icon tile in a grid at the top of the menu (quick actions). */
+  tile?: boolean
 }
 
 /**
@@ -47,29 +53,50 @@ export function Menu(props: { items: MenuItem[]; onClose: () => void; className?
       window.removeEventListener('pointerdown', close)
     }
   })
+  const tiles = props.items.filter((it) => it.tile)
+  const rows = props.items.filter((it) => !it.tile)
+  // Split the rows into groups: a group starts at each item with a section title.
+  const groups: { title?: string; items: MenuItem[] }[] = []
+  for (const it of rows) {
+    if (!groups.length || it.section) groups.push({ title: it.section, items: [] })
+    groups[groups.length - 1].items.push(it)
+  }
+  const pick = (it: MenuItem) => () => {
+    props.onClose()
+    it.onSelect()
+  }
   const menu = (
     <div
-      className={`menu ${props.className ?? ''} ${props.anchor ? 'anchored' : ''}`}
+      className={`menu ${props.className ?? ''} ${props.anchor ? 'anchored' : ''} ${groups.some((g) => g.title) ? 'sectioned' : ''}`}
       role="menu"
       style={props.anchor ? anchorStyle(props.anchor) : undefined}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      {props.items.map((it, i) => (
-        <Fragment key={it.label}>
-          {it.sep && i > 0 && <div className="menu-sep" role="separator" />}
-          <button
-            role="menuitem"
-            className={`${it.danger ? 'danger' : ''} ${it.on ? 'on' : ''}`}
-            onClick={() => {
-              props.onClose()
-              it.onSelect()
-            }}
-          >
-            {it.icon}
-            <span>{tr(it.label)}</span>
-            {it.on && <span className="menu-check" aria-hidden>✓</span>}
-          </button>
-        </Fragment>
+      {tiles.length > 0 && (
+        <div className="menu-tiles" role="group">
+          {tiles.map((it) => (
+            <button key={it.label} role="menuitem" className={`menu-tile ${it.on ? 'on' : ''}`} aria-pressed={it.on} onClick={pick(it)} title={tr(it.label)}>
+              {it.icon}
+              <span>{tr(it.label)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {groups.map((g, gi) => (
+        <div className="menu-group" key={g.title ?? gi} role={g.title ? 'group' : undefined} aria-label={g.title ? tr(g.title) : undefined}>
+          {g.title && <div className="menu-head">{tr(g.title)}</div>}
+          {g.items.map((it, i) => (
+            <Fragment key={it.label}>
+              {it.sep && (i > 0 || (gi === 0 && tiles.length > 0)) && <div className="menu-sep" role="separator" />}
+              <button role="menuitem" className={`${it.danger ? 'danger' : ''} ${it.on ? 'on' : ''}`} onClick={pick(it)}>
+                {it.icon}
+                <span>{tr(it.label)}</span>
+                {it.hint && <kbd className="menu-hint">{it.hint}</kbd>}
+                {it.on && <span className="menu-check" aria-hidden>✓</span>}
+              </button>
+            </Fragment>
+          ))}
+        </div>
       ))}
     </div>
   )
