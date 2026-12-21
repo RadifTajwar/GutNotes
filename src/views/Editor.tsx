@@ -3,6 +3,8 @@ import { t as tr } from '../lib/i18n'
 import * as store from '../lib/db'
 import { go } from '../lib/router'
 import { newId } from '../lib/id'
+import { recordVersions, restoredPage } from '../lib/history'
+import { HistoryDialog } from '../components/HistoryDialog'
 import { drawStroke, hitsStroke } from '../lib/ink'
 import {
   cutStroke, imageBox, inBox, isScribble, pointInPolygon, scribbleCovers, recognizeShape, shapePoints, strokeBox, textBox, transformImage,
@@ -387,6 +389,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const [studyOpen, setStudyOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const [replayOpen, setReplayOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
   const [layersOpen, setLayersOpen] = useState(false)
   const [galleryOpen, setGalleryOpen] = useState(false)
@@ -2664,6 +2667,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                 { label: 'New flashcard…', onSelect: () => setCardDraft({}) },
                 ...(nb?.cards?.length ? [{ label: `Study flashcards (${nb.cards.length})`, onSelect: () => setStudyOpen(true) }] : []),
                 { label: 'Clear this page', onSelect: clearCurrentPage },
+                { label: 'Page history…', onSelect: () => setHistoryOpen(true) },
                 {
                   label: 'Insert space…',
                   onSelect: () => {
@@ -3165,6 +3169,24 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         <CommentPrompt
           onClose={() => setCommentDraft(null)}
           onSubmit={(text) => void comments.add({ ...commentDraft, text }).catch((e: Error) => flash(e.message))}
+        />
+      )}
+      {historyOpen && cur && (
+        <HistoryDialog
+          page={cur}
+          pageNumber={currentPage + 1}
+          onClose={() => setHistoryOpen(false)}
+          onRestore={(old) => {
+            const now = getPage(cur.id)
+            if (!now) return
+            setHistoryOpen(false)
+            if (selection?.pageId === now.id) setSelection(null)
+            // Keep the page as it is now in the history, then bring the old version back (undoable).
+            void recordVersions([now], undefined, { force: true })
+            const stored = putPage(restoredPage(now, old, newId), true)
+            pushAction([{ pageId: now.id, before: now, after: stored }])
+            showToast(tr('Page restored. Undo brings back what you had.'))
+          }}
         />
       )}
       {replayOpen && cur && <ReplayDialog page={withoutHidden(cur, hidden)} title={nb?.title ?? ''} onClose={() => setReplayOpen(false)} />}
