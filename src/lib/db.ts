@@ -2,6 +2,7 @@ import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction, type St
 import { BOARD_H, BOARD_W, type Folder, type Notebook, type Page, type PaperColor, type PaperTemplate } from './types'
 import { newId } from './id'
 import { mergeItems, type ItemKind, type SyncItem } from '../../shared/sync'
+import { recordVersions, wipeHistory } from './history'
 
 /** A record changed locally that the server hasn't confirmed yet. */
 export interface OutboxEntry {
@@ -257,10 +258,12 @@ export async function putPages(pages: Page[], seen?: Map<string, Set<string>>) {
   const d = await db()
   const tx = d.transaction(['pages', 'outbox'], 'readwrite')
   const saved: Page[] = []
+  const before = new Map<string, Page>()
   for (const p of pages) {
     // Remember which strokes were erased, so sync can tell "erased here"
     // from "drawn on another device".
     const prev = await tx.objectStore('pages').get(p.id)
+    if (prev) before.set(p.id, prev)
     const ids = new Set(p.strokes.map((s) => s.id))
     const known = seen?.get(p.id)
     const removed = new Set([...(prev?.removedStrokeIds ?? []), ...(p.removedStrokeIds ?? [])])
@@ -278,6 +281,7 @@ export async function putPages(pages: Page[], seen?: Map<string, Set<string>>) {
   }
   await tx.done
   localListeners.forEach((fn) => fn())
+  void recordVersions(saved, before)
   return saved
 }
 
@@ -349,6 +353,8 @@ export async function applyRemote(items: SyncItem[]) {
     else await store.put(result.data as never)
   }
   await tx.done
+  const synced = items.filter((i) => i.kind === 'page' && !i.deleted).map((i) => i.id)
+  if (synced.length) void Promise.all(synced.map((id) => getPage(id))).then((ps) => recordVersions(ps.filter((p): p is Page => !!p)))
   for (const r of settings) settingsHandler?.(r.id, (await getSettings(r.id)) ?? null)
   notify()
   remoteListeners.forEach((fn) => fn(items))
@@ -396,5 +402,6 @@ export async function wipeLocal() {
   const tx = (await db()).transaction([...names], 'readwrite')
   await Promise.all(names.map((n) => tx.objectStore(n).clear()))
   await tx.done
+  await wipeHistory()
   notify()
 }
