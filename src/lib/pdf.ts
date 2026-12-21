@@ -2,6 +2,8 @@ import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { getFile } from './files'
+import type { FormField } from './forms'
+import type { Page } from './types'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
@@ -58,7 +60,8 @@ export function renderPdfPage(fileId: string, index: number, scale: number) {
       const c = document.createElement('canvas')
       c.width = Math.ceil(vp.width)
       c.height = Math.ceil(vp.height)
-      await page.render({ canvas: c, canvasContext: c.getContext('2d')!, viewport: vp }).promise
+      // Draw form fields' own appearance (filled values, ticked boxes) into the page.
+      await page.render({ canvas: c, canvasContext: c.getContext('2d')!, viewport: vp, annotationMode: pdfjs.AnnotationMode.ENABLE }).promise
       return c
     })()
     renders.set(key, p)
@@ -119,3 +122,54 @@ export async function pdfOutline(doc: PDFDocumentProxy): Promise<{ title: string
   await walk(await doc.getOutline(), 0)
   return out
 }
+
+/** Fillable form fields on a page (text, tick boxes, radio buttons, lists), in page units. */
+export async function pdfFormFields(doc: PDFDocumentProxy, index: number): Promise<FormField[]> {
+  const page = await doc.getPage(index + 1)
+  const vp = page.getViewport({ scale: PT_TO_UNITS })
+  const out: FormField[] = []
+  for (const a of (await page.getAnnotations()) as Record<string, any>[]) {
+    if (a.subtype !== 'Widget' || a.hidden) continue
+    const kind = a.fieldType === 'Tx' ? 'text' : a.fieldType === 'Ch' ? 'choice' : a.fieldType === 'Btn' ? (a.checkBox ? 'check' : a.radioButton ? 'radio' : null) : null
+    if (!kind) continue
+    const [x1, y1] = vp.convertToViewportPoint(a.rect[0], a.rect[1])
+    const [x2, y2] = vp.convertToViewportPoint(a.rect[2], a.rect[3])
+    const value = Array.isArray(a.fieldValue) ? a.fieldValue.join(', ') : typeof a.fieldValue === 'string' ? a.fieldValue : undefined
+    out.push({
+      id: String(a.id),
+      name: String(a.fieldName ?? a.id),
+      kind,
+      x: Math.min(x1, x2),
+      y: Math.min(y1, y2),
+      w: Math.abs(x2 - x1),
+      h: Math.abs(y2 - y1),
+      ...(a.multiLine ? { multiline: true } : {}),
+      ...(kind === 'choice' ? { options: (a.options ?? []).map((o: { displayValue?: string; exportValue?: string }) => String(o.displayValue ?? o.exportValue ?? '')) } : {}),
+      ...(value && value !== 'Off' ? { value } : {}),
+      ...(a.readOnly ? { readOnly: true } : {}),
+    })
+  }
+  return out
+}
+
+const cache = new Map<string, Promise<FormField[]>>()
+/** Form fields of one PDF page, loaded once. */
+export function formFields(page: Page) {
+  if (!page.pdf) return Promise.resolve([])
+  const key = `${page.pdf.fileId}:${page.pdf.index}`
+  let p = cache.get(key)
+  if (!p) {
+    p = openPdf(page.pdf.fileId)
+      .then((doc) => pdfFormFields(doc, page.pdf!.index))
+      .catch(() => [])
+    cache.set(key, p)
+  }
+  return p
+}
+
+/** True when any page of the notebook is a PDF page with form fields. */
+export async function hasFormFields(pages: Page[]) {
+  for (const p of pages) if (p.pdf && (await formFields(p)).length) return true
+  return false
+}
+

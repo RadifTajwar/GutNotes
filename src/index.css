@@ -1393,3 +1393,21 @@ textarea.text-input { width: 100%; resize: vertical; font: inherit; }
 @media (max-width: 640px) {
   .history { grid-template-columns: 1fr; grid-template-rows: 160px 1fr; height: 70vh; }
 }
+
+/* Filling in PDF forms */
+.form-layer { position: absolute; inset: 0; z-index: 6; pointer-events: none; }
+.form-field { position: absolute; pointer-events: auto; box-sizing: border-box; border: 1.5px solid rgba(46, 103, 214, .55); background: rgba(232, 240, 255, .96); color: #1d2a6b; border-radius: 3px; padding: 0 4px; font-family: system-ui, sans-serif; line-height: 1.2; resize: none; }
+.form-field:focus { outline: 2px solid #2e67d6; background: #fff; }
+textarea.form-field { padding-top: 2px; }
+.form-field.mark { padding: 0; display: grid; place-items: center; cursor: pointer; }
+.form-field.mark.on::after { content: '✓'; font-weight: 700; color: #1d2a6b; }
+.form-field.mark.radio { border-radius: 50%; }
+.form-field.mark.radio.on::after { content: '●'; }
+.form-banner { position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-md, 0 4px 16px rgba(0,0,0,.15)); border-radius: 999px; padding: 6px 6px 6px 16px; font-size: var(--text-sm); }
+.signature-dialog { width: min(600px, 100%); }
+.sign-pad { width: 100%; aspect-ratio: 520 / 180; background: #fffdf8; border: 1px solid var(--line); border-radius: 12px; touch-action: none; cursor: crosshair; display: block; }
+.sign-note { font-size: var(--text-xs); margin-top: var(--sp-2); }
+.sign-list { display: flex; flex-wrap: wrap; gap: 10px; }
+.sign-item { display: flex; align-items: center; gap: 2px; }
+.sign-pick { background: #fffdf8; border: 1px solid var(--line); border-radius: 12px; padding: 4px; cursor: pointer; }
+.sign-pick:hover { border-color: var(--accent); }
