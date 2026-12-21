@@ -1367,3 +1367,14 @@ textarea.text-input { width: 100%; resize: vertical; font: inherit; }
   .graph-layout { grid-template-columns: 1fr; }
   .modal.math-dialog, .modal.graph-dialog { padding: var(--sp-4); }
 }
+
+/* Tags */
+.tag-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: var(--sp-2) 0 0; color: var(--muted); }
+.tag-row .chip .muted { font-weight: 500; margin-left: 2px; }
+.tag-row .chip.clear { background: none; border-style: dashed; }
+.card-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.card-tag { border: 0; background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 1px 7px; font-size: 11px; font-weight: 600; cursor: pointer; }
+.tag-add { display: flex; gap: 8px; }
+.tag-add .text-input { flex: 1; }
+.tag-pick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.tag-pick .chip.some { border-style: dashed; border-color: var(--accent); }
