@@ -43,6 +43,13 @@
       "when": 1797358684085,
       "tag": "0005_api_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797835651812,
+      "tag": "0006_share_passcode",
+      "breakpoints": true
     }
   ]
 }

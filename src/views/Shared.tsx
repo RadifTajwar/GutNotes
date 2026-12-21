@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, ApiError } from '../lib/api'
+import { activateShareUnlock, api, ApiError, saveShareUnlock } from '../lib/api'
 import { initAuth, useAuth } from '../lib/auth'
 import { shareFiles } from '../lib/filesync'
 import { copySharedNotebook } from '../lib/importers'
@@ -191,6 +191,8 @@ export function SharedView({ token }: { token: string }) {
   const auth = useAuth()
   const [data, setData] = useState<SharedNotebook | null>(null)
   const [error, setError] = useState('')
+  const [needPass, setNeedPass] = useState(false)
+  const [reload, setReload] = useState(0)
   const phone = useMedia(PHONE)
   const [width, setWidth] = useState(() => pageFit(window.innerWidth, false))
   const [commentsOpen, setCommentsOpen] = useState(false)
@@ -288,10 +290,12 @@ export function SharedView({ token }: { token: string }) {
 
   useEffect(() => void initAuth(), [])
   useEffect(() => {
+    activateShareUnlock(token)
     api<SharedNotebook>(`/share/${encodeURIComponent(token)}`)
-      .then(setData)
-      .catch((e: ApiError) => setError(e.message))
-  }, [token, auth.status])
+      .then((d) => (setNeedPass(false), setData(d)))
+      .catch((e: ApiError) => (e.needPasscode ? setNeedPass(true) : setError(e.message)))
+  }, [token, auth.status, reload])
+  useEffect(() => () => activateShareUnlock(null), [])
   useEffect(() => (data ? shareFiles(token, data.fileKeys) : undefined), [token, data])
   useEffect(() => {
     const on = () => setWidth(pageFit(window.innerWidth, commentsOpen))
@@ -314,6 +318,16 @@ export function SharedView({ token }: { token: string }) {
   const jump = (pageId: string) => document.querySelector(`[data-page="${pageId}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   const openCount = comments.comments.filter((c) => !c.parentId && !c.resolved).length
 
+  if (needPass && !data)
+    return (
+      <PasscodeGate
+        token={token}
+        onUnlocked={(key) => {
+          saveShareUnlock(token, key)
+          setReload((n) => n + 1)
+        }}
+      />
+    )
   if (error && !data)
     return (
       <div className="shared-empty">
@@ -442,5 +456,37 @@ export function SharedView({ token }: { token: string }) {
         />
       )}
     </div>
+  )
+}
+
+/** Asks for the passcode the owner put on this link. */
+function PasscodeGate({ token, onUnlocked }: { token: string; onUnlocked: (key: string) => void }) {
+  const [code, setCode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!code.trim()) return
+    setBusy(true)
+    setErr('')
+    try {
+      const r = await api<{ unlock: string }>(`/share/${encodeURIComponent(token)}/unlock`, { method: 'POST', body: { passcode: code } })
+      onUnlocked(r.unlock)
+    } catch (x) {
+      setErr((x as ApiError).message)
+      setBusy(false)
+    }
+  }
+  return (
+    <form className="shared-empty passcode-gate" onSubmit={(e) => void submit(e)}>
+      <Logo width={40} height={40} />
+      <h1>This notebook has a passcode</h1>
+      <p>Enter the passcode the owner gave you to open it.</p>
+      <input className="text-input" type="password" autoFocus autoComplete="off" aria-label="Passcode" placeholder="Passcode" value={code} onChange={(e) => setCode(e.target.value)} />
+      {err && <p className="error-text">{err}</p>}
+      <button className="btn primary" disabled={busy || !code.trim()}>
+        {busy ? 'Checking…' : 'Open'}
+      </button>
+    </form>
   )
 }

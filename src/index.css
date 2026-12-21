@@ -1411,3 +1411,10 @@ textarea.form-field { padding-top: 2px; }
 .sign-item { display: flex; align-items: center; gap: 2px; }
 .sign-pick { background: #fffdf8; border: 1px solid var(--line); border-radius: 12px; padding: 4px; cursor: pointer; }
 .sign-pick:hover { border-color: var(--accent); }
+
+/* Passcode on share links */
+.passcode-gate .text-input { width: min(280px, 80vw); text-align: center; }
+.share-pass { margin-top: 2px; }
+.share-pass-row { display: flex; gap: 8px; align-items: center; margin: 4px 0 6px 26px; }
+.share-pass-row .text-input { flex: 1; }
+p.share-pass-row { display: block; font-size: var(--text-xs); }
