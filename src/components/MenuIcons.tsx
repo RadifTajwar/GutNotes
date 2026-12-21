@@ -42,4 +42,5 @@ export const MiMail = I(<><rect x="3" y="5" width="18" height="14" rx="3" /><pat
 export const MiPlug = I(<><path d="M9 3v5M15 3v5M6.5 8h11v3a5.5 5.5 0 01-11 0zM12 16.5V21" /></>)
 export const MiSignOut = I(<><path d="M14 4H6.5A2.5 2.5 0 004 6.5v11A2.5 2.5 0 006.5 20H14M10 12h10M16.5 8.5L20 12l-3.5 3.5" /></>)
 export const MiUserX = I(<><circle cx="10" cy="8" r="3.5" /><path d="M3.5 20c.7-3.7 3.3-5.8 6.5-5.8 1.4 0 2.6.4 3.6 1.1M16 15l5 5M21 15l-5 5" /></>)
+export const MiTag = I(<><path d="M3.5 12.2V4.5a1 1 0 011-1h7.7l8.3 8.3a1.5 1.5 0 010 2.1l-6.4 6.4a1.5 1.5 0 01-2.1 0z" /><circle cx="8" cy="8" r="1.5" /></>)
 export const MiChevron = I(<path d="M9 6l6 6-6 6" />)

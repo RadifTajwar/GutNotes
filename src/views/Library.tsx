@@ -9,7 +9,7 @@ import { PAGE_SIZES, type Folder, type Notebook, type PaperColor, type PaperTemp
 import { PAPER_COLORS, TEMPLATES } from '../lib/paper'
 import { Menu, Modal, type MenuItem } from '../components/Modal'
 import { CreateMenu } from '../components/CreateMenu'
-import { MiCalendar, MiCloud, MiCopy, MiDoc, MiDownload, MiFolder, MiGlobe, MiHistory, MiImage, MiLock, MiMerge, MiMove, MiNotebook, MiPalette, MiPdf, MiRename, MiScan, MiSlides, MiTemplate, MiTrash, MiUnlock, MiUpload, MiWhiteboard } from '../components/MenuIcons'
+import { MiCalendar, MiCloud, MiCopy, MiDoc, MiDownload, MiFolder, MiGlobe, MiHistory, MiImage, MiLock, MiMerge, MiMove, MiNotebook, MiPalette, MiPdf, MiRename, MiScan, MiSlides, MiTag, MiTemplate, MiTrash, MiUnlock, MiUpload, MiWhiteboard } from '../components/MenuIcons'
 import { PaperPreview } from '../components/PaperPreview'
 import { IconBolt, IconFolder, IconGrid, IconList, IconLock, IconMore, IconPlus, IconSearch, IconStar, Logo } from '../components/Icons'
 import { checkLock, makeLock, markUnlocked } from '../lib/lock'
@@ -18,6 +18,7 @@ import { download } from '../lib/export'
 import { createPlanner } from '../lib/planner'
 import { ThemeSwitch } from '../components/ThemeSwitch'
 import { searchAll, type NotebookResult } from '../lib/search'
+import { allTags, parseTags, tagMatches } from '../lib/tags'
 import { getOcrLang, setOcrLang } from '../lib/ocr'
 import { FIND_KEY, LanguageDialog } from './Editor'
 import { exportBackup, importAnyFile, importBackup, importImagesNotebook, importOfficeNotebook, importPdfNotebook, mergeNotebooks } from '../lib/importers'
@@ -60,6 +61,7 @@ type Dialog =
   | { kind: 'folderStyle'; item: Folder }
   | { kind: 'lock'; item: Notebook }
   | { kind: 'unlock'; item: Notebook }
+  | { kind: 'tags'; ids: string[] }
   | null
 
 function useLibraryData() {
@@ -94,6 +96,7 @@ export function Library({ folderId }: { folderId: string | null }) {
     const pending = takePendingFilter()
     return pending && pending !== 'trash' ? pending : 'all'
   })
+  const [tag, setTag] = useState<string | null>(null)
   const [cloudOpen, setCloudOpen] = useState(false)
   const [langOpen, setLangOpen] = useState(false)
   const [galleryOpen, setGalleryOpen] = useState(false)
@@ -219,14 +222,18 @@ export function Library({ folderId }: { folderId: string | null }) {
   for (let f = current; f; f = f.parentId ? folderById.get(f.parentId) ?? null : null) crumbs.unshift(f)
 
   const q = query.trim().toLowerCase()
-  const shownFolders = (filter !== 'all'
+  const shownFolders = (filter !== 'all' || (tag && !q)
     ? []
     : q
       ? folders.filter((f) => f.name.toLowerCase().includes(q))
       : folders.filter((f) => f.parentId === folderId)
   ).sort((a, b) => (sort === 'name' ? a.name.localeCompare(b.name) : sort === 'created' ? b.createdAt - a.createdAt : 0))
+  const tagList = useMemo(() => allTags(notebooks), [notebooks])
+  const activeTag = tag && tagList.some((t) => t.tag === tag) ? tag : null
   const shownNotebooks = (q
-    ? notebooks.filter((n) => n.title.toLowerCase().includes(q))
+    ? notebooks.filter((n) => n.title.toLowerCase().includes(q) || tagMatches(n.tags, q))
+    : activeTag && (filter === 'all' || filter === 'favorites')
+      ? notebooks.filter((n) => n.tags?.includes(activeTag) && (filter === 'all' || n.favorite))
     : filter === 'favorites'
       ? notebooks.filter((n) => n.favorite)
       : filter === 'quick'
@@ -390,6 +397,17 @@ export function Library({ folderId }: { folderId: string | null }) {
         </button>
       </div>
       )}
+      {tagList.length > 0 && !q && (filter === 'all' || filter === 'favorites') && (
+        <div className="tag-row" role="group" aria-label={tr('Filter by tag')}>
+          <MiTag width={16} height={16} aria-hidden />
+          {tagList.map(({ tag: t, count }) => (
+            <button key={t} className={`chip ${activeTag === t ? 'on' : ''}`} aria-pressed={activeTag === t} onClick={() => setTag(activeTag === t ? null : t)}>
+              #{t} <span className="muted">{count}</span>
+            </button>
+          ))}
+          {activeTag && <button className="chip clear" onClick={() => setTag(null)}>{tr('Clear')}</button>}
+        </div>
+      )}
       </div>
       {selecting && (
         <div className="select-bar">
@@ -408,6 +426,7 @@ export function Library({ folderId }: { folderId: string | null }) {
             {tr('Favorite')}
           </button>
           <button className="btn" disabled={!selected.size} onClick={() => setDialog({ kind: 'moveMany', ids: [...selected] })}>{tr('Move to…')}</button>
+          <button className="btn" disabled={!selected.size} onClick={() => setDialog({ kind: 'tags', ids: [...selected] })}>{tr('Tags…')}</button>
           <button
             className="btn"
             disabled={!selected.size}
@@ -527,6 +546,13 @@ export function Library({ folderId }: { folderId: string | null }) {
                 <span className="card-sub">
                   {n.pageIds.length} {n.pageIds.length === 1 ? 'page' : 'pages'} · {formatDate(n.updatedAt)}
                 </span>
+                {!!n.tags?.length && (
+                  <span className="card-tags">
+                    {n.tags.map((t) => (
+                      <button key={t} className="card-tag" onClick={() => (setQuery(''), setTag(t))}>#{t}</button>
+                    ))}
+                  </span>
+                )}
               </div>
               <button
                 className={`star ${n.favorite ? 'on' : ''}`}
@@ -544,6 +570,7 @@ export function Library({ folderId }: { folderId: string | null }) {
                   { label: 'Duplicate', icon: <MiCopy />, onSelect: () => store.duplicateNotebook(n.id) },
                   { label: n.quick ? 'File into folder…' : 'Move to…', icon: <MiMove />, onSelect: () => setDialog({ kind: 'moveMany', ids: [n.id] }) },
                   { label: 'Merge into…', icon: <MiMerge />, onSelect: () => setDialog({ kind: 'merge', item: n }) },
+                  { label: 'Tags…', icon: <MiTag />, onSelect: () => setDialog({ kind: 'tags', ids: [n.id] }) },
                   { label: 'Change cover…', icon: <MiPalette />, onSelect: () => setDialog({ kind: 'cover', item: n }) },
                   n.lock
                     ? { label: 'Remove password…', icon: <MiUnlock />, onSelect: () => setDialog({ kind: 'unlock', item: n }) }
@@ -762,6 +789,13 @@ export function Library({ folderId }: { folderId: string | null }) {
           <p>{dialog.text}</p>
         </Modal>
       )}
+      {dialog?.kind === 'tags' && (
+        <TagsDialog
+          items={notebooks.filter((n) => dialog.ids.includes(n.id))}
+          known={tagList.map((t) => t.tag)}
+          onClose={() => setDialog(null)}
+        />
+      )}
       {cloudOpen && <CloudBackupsDialog onClose={() => setCloudOpen(false)} />}
       {busy && <div className="toast">{busy}</div>}
     </div>
@@ -785,6 +819,91 @@ async function trashFolder(id: string, folders: Folder[], notebooks: Notebook[])
   for (const nb of notebooks)
     if (nb.folderId && doomed.has(nb.folderId)) await store.updateNotebook({ ...nb, folderId: null, trashedAt: now }, false)
   await store.deleteFolder(id)
+}
+
+/**
+ * Add or remove tags on one or more notebooks. With several notebooks, a tag
+ * only some of them have shows as partly on; tapping it adds it to all.
+ */
+function TagsDialog({ items, known, onClose }: { items: Notebook[]; known: string[]; onClose: () => void }) {
+  const [on, setOn] = useState(() => {
+    const m = new Map<string, number>()
+    for (const n of items) for (const t of n.tags ?? []) m.set(t, (m.get(t) ?? 0) + 1)
+    return m
+  })
+  const [extra, setExtra] = useState<string[]>([])
+  const [text, setText] = useState('')
+  const all = [...new Set([...known, ...extra, ...on.keys()])]
+  const state = (t: string) => ((on.get(t) ?? 0) >= items.length ? 'on' : on.get(t) ? 'some' : 'off')
+  const toggle = (t: string) =>
+    setOn((m) => {
+      const n = new Map(m)
+      if (state(t) === 'on') n.delete(t)
+      else n.set(t, items.length)
+      return n
+    })
+  const add = () => {
+    const tags = parseTags(text)
+    if (!tags.length) return
+    setExtra((x) => [...x, ...tags])
+    setOn((m) => {
+      const n = new Map(m)
+      for (const t of tags) n.set(t, items.length)
+      return n
+    })
+    setText('')
+  }
+  const save = async () => {
+    for (const nb of items) {
+      const tags = all.filter((t) => state(t) === 'on' || (state(t) === 'some' && nb.tags?.includes(t)))
+      const same = tags.length === (nb.tags?.length ?? 0) && tags.every((t) => nb.tags?.includes(t))
+      if (same) continue
+      const { tags: _old, ...rest } = nb
+      await store.updateNotebook(tags.length ? { ...rest, tags } : rest, false)
+    }
+    onClose()
+  }
+  return (
+    <Modal
+      title={items.length === 1 ? `Tags for “${items[0].title}”` : `Tags for ${items.length} notebooks`}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>{tr('Cancel')}</button>
+          <button className="btn primary" onClick={() => void save()}>{tr('Save')}</button>
+        </>
+      }
+    >
+      <div className="tag-add">
+        <input
+          className="text-input"
+          autoFocus
+          placeholder={tr('New tag, e.g. biology')}
+          aria-label={tr('New tag')}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ',') {
+              e.preventDefault()
+              add()
+            }
+          }}
+        />
+        <button className="btn" disabled={!parseTags(text).length} onClick={add}>{tr('Add')}</button>
+      </div>
+      {all.length ? (
+        <div className="tag-pick">
+          {all.map((t) => (
+            <button key={t} className={`chip ${state(t) === 'on' ? 'on' : ''} ${state(t) === 'some' ? 'some' : ''}`} aria-pressed={state(t) === 'some' ? 'mixed' : state(t) === 'on'} onClick={() => toggle(t)}>
+              #{t}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="muted">{tr('Tags group notebooks across folders. Type one above and press Enter.')}</p>
+      )}
+    </Modal>
+  )
 }
 
 function CardMenu(props: {

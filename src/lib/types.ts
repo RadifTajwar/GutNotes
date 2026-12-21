@@ -192,6 +192,8 @@ export interface Notebook {
   outline?: OutlineEntry[]
   /** Starred in the library. */
   favorite?: boolean
+  /** Lower-case labels that cut across folders (see lib/tags.ts). */
+  tags?: string[]
   /** Uploaded cover image (data: URL), shown instead of the cover colour. */
   coverImage?: string
   /** Password lock (PBKDF2 hash). Hides the notebook's pages until unlocked. */
