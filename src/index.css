@@ -1418,3 +1418,26 @@ textarea.form-field { padding-top: 2px; }
 .share-pass-row { display: flex; gap: 8px; align-items: center; margin: 4px 0 6px 26px; }
 .share-pass-row .text-input { flex: 1; }
 p.share-pass-row { display: block; font-size: var(--text-xs); }
+
+/* Split view: a second notebook beside the one you write in */
+.split-pane { position: relative; flex: 0 0 var(--split-w); min-height: 0; max-width: calc(100% - 320px); min-width: 260px; display: flex; flex-direction: column; background: var(--canvas); border-left: 1px solid var(--line); }
+.split-divider { position: absolute; left: -5px; top: 0; bottom: 0; width: 10px; cursor: col-resize; z-index: 3; touch-action: none; }
+.split-divider::after { content: ''; position: absolute; left: 3px; top: 50%; width: 4px; height: 40px; margin-top: -20px; border-radius: 4px; background: var(--line); }
+.split-divider:hover::after { background: var(--accent); }
+.split-head { display: flex; align-items: center; gap: 2px; padding: 6px 8px; background: var(--surface); border-bottom: 1px solid var(--line); min-height: 44px; }
+.split-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; border: 0; background: none; color: inherit; font-weight: 600; font-size: var(--text-sm); cursor: pointer; padding: 6px 8px; border-radius: 8px; text-align: left; }
+.split-title:hover { background: var(--accent-soft); }
+.split-title span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.split-title .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.split-count { font-size: var(--text-xs); margin: 0 6px; white-space: nowrap; }
+.split-scroller { flex: 1; overflow: auto; padding: 16px; overscroll-behavior: contain; }
+.split-stack { display: flex; flex-direction: column; align-items: center; }
+.split-stack .page { box-shadow: var(--shadow-md); }
+.split-note { padding: 24px; text-align: center; }
+@media (max-width: 899px) {
+  /* Phones and portrait tablets: the second notebook takes the lower part of the screen. */
+  .ed-body.split { flex-direction: column; }
+  .split-pane { flex: 0 0 45%; max-width: none; min-width: 0; min-height: 0; border-left: 0; border-top: 1px solid var(--line); }
+  .ed-body.split .ed-main { min-height: 0; }
+  .split-divider { display: none; }
+}
