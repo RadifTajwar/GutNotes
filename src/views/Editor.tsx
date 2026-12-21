@@ -6,6 +6,7 @@ import { newId } from '../lib/id'
 import { recordVersions, restoredPage } from '../lib/history'
 import { HistoryDialog } from '../components/HistoryDialog'
 import { SignatureDialog } from '../components/SignatureDialog'
+import { exportMarkdownZip } from '../lib/mdexport'
 import { FormLayer } from './FormLayer'
 import { drawStroke, hitsStroke } from '../lib/ink'
 import {
@@ -2445,16 +2446,17 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
       setBusy(null)
     }
   }
-  const runExport = async (kind: 'pdf' | 'print' | 'image') => {
+  const runExport = async (kind: 'pdf' | 'print' | 'image' | 'markdown') => {
     await flush()
     const title = nbRef.current?.title ?? 'Notebook'
-    setBusy(kind === 'pdf' ? 'Making PDF…' : kind === 'print' ? 'Preparing to print…' : 'Saving image…')
+    setBusy(kind === 'pdf' ? 'Making PDF…' : kind === 'print' ? 'Preparing to print…' : kind === 'markdown' ? 'Making Markdown…' : 'Saving image…')
     try {
       // Hidden layers are left out, so hiding layers is how you export chosen ones.
       const order = layerOrder(nbRef.current)
       const visible = pagesRef.current.map((p) => layerView(p, hiddenRef.current, order))
       if (kind === 'pdf') download(await exportPdf(title, visible, { outline: nbRef.current?.outline }), `${safeName(title)}.pdf`)
       else if (kind === 'print') await printPages(visible)
+      else if (kind === 'markdown') download(await exportMarkdownZip(title, safeName(title), visible, nbRef.current?.outline), `${safeName(title)} (Markdown).zip`)
       else return pageAction(currentPageRef.current, 'exportImage')
     } finally {
       setBusy(null)
@@ -2698,6 +2700,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                 },
                 { label: 'Keyboard shortcuts (?)', onSelect: () => setHelpOpen(true) },
                 { label: 'Export as PDF', onSelect: () => void runExport('pdf') },
+                { label: 'Export as Markdown', onSelect: () => void runExport('markdown') },
                 ...(googleDriveEnabled ? [{ label: 'Save PDF to Google Drive', onSelect: () => void saveToCloud('google') }] : []),
                 ...(dropboxEnabled ? [{ label: 'Save PDF to Dropbox', onSelect: () => void saveToCloud('dropbox') }] : []),
                 { label: 'Replay page as video…', onSelect: () => setReplayOpen(true) },
