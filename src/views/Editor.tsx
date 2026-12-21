@@ -5,6 +5,8 @@ import { go } from '../lib/router'
 import { newId } from '../lib/id'
 import { recordVersions, restoredPage } from '../lib/history'
 import { HistoryDialog } from '../components/HistoryDialog'
+import { SignatureDialog } from '../components/SignatureDialog'
+import { FormLayer } from './FormLayer'
 import { drawStroke, hitsStroke } from '../lib/ink'
 import {
   cutStroke, imageBox, inBox, isScribble, pointInPolygon, scribbleCovers, recognizeShape, shapePoints, strokeBox, textBox, transformImage,
@@ -63,7 +65,7 @@ import { templatePage } from '../lib/gallery'
 import { AiPanel, SpellMarks, type AiTab, type SelectionSnapshot, type SpellMark } from './AiPanel'
 import { canvasToImage, markdownToPlain, transcribe } from '../lib/ai'
 import { textToPages } from '../lib/office'
-import { openPdfData } from '../lib/pdf'
+import { hasFormFields, openPdfData } from '../lib/pdf'
 
 const MIN_ZOOM = 0.35
 const MAX_ZOOM = 4
@@ -390,6 +392,17 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
   const [helpOpen, setHelpOpen] = useState(false)
   const [replayOpen, setReplayOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [signOpen, setSignOpen] = useState(false)
+  const [formMode, setFormMode] = useState(false)
+  const [hasForms, setHasForms] = useState(false)
+  // Offer "Fill in PDF form" only for notebooks with fillable PDF pages.
+  const pdfKey = pages.map((p) => (p.pdf ? `${p.pdf.fileId}:${p.pdf.index}` : '')).filter(Boolean).join()
+  useEffect(() => {
+    let alive = true
+    if (!pdfKey) return
+    void hasFormFields(pagesRef.current).then((v) => alive && setHasForms(v))
+    return () => void (alive = false)
+  }, [pdfKey])
   const [aiOpen, setAiOpen] = useState(false)
   const [layersOpen, setLayersOpen] = useState(false)
   const [galleryOpen, setGalleryOpen] = useState(false)
@@ -2662,6 +2675,8 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                     ]),
                 { label: 'Paper, size and template…', onSelect: () => setTemplateDialog(true) },
                 ...(nb?.kind === 'whiteboard' ? [] : [{ label: 'Insert template page…', onSelect: () => setGalleryOpen(true) }]),
+                ...(hasForms ? [{ label: 'Fill in PDF form', on: formMode, onSelect: () => setFormMode((v) => !v) }] : []),
+                { label: 'Add signature…', onSelect: () => setSignOpen(true) },
                 { label: nb?.layers?.length ? `Layers (${nb.layers.length + 1})…` : 'Layers…', onSelect: () => setLayersOpen(true) },
                 ...(readClip() ? [{ label: 'Paste', onSelect: () => pasteClip(readClip()!) }] : []),
                 { label: 'New flashcard…', onSelect: () => setCardDraft({}) },
@@ -2784,6 +2799,12 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
             </>
           )}
           {readOnly && <div className="present-hint">Read-only · tap the eye to edit again</div>}
+          {formMode && (
+            <div className="form-banner" role="status">
+              <span>{tr('Filling in the form: tap a field to type')}</span>
+              <button className="btn primary" onClick={() => setFormMode(false)}>{tr('Done')}</button>
+            </div>
+          )}
           <div
             className={`scroller tool-${tool} ${horizontal ? 'horizontal' : ''} ${eyedropOn ? 'eyedropping' : ''} ${spaceMode ? 'spacing' : ''}`}
             ref={scrollerEl}
@@ -2876,6 +2897,7 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
                         ) : null,
                       )}
                     <LiveCursors pageId={p.id} live={live} zoom={zoom} />
+                    {formMode && p.pdf && <FormLayer page={p} zoom={zoom} onChange={(next) => commit(next)} />}
                     {(commentsOpen || placingComment) && (
                       <CommentPins
                         pageId={p.id}
@@ -3169,6 +3191,15 @@ export function Editor({ id, pageId: startPageId }: { id: string; pageId?: strin
         <CommentPrompt
           onClose={() => setCommentDraft(null)}
           onSubmit={(text) => void comments.add({ ...commentDraft, text }).catch((e: Error) => flash(e.message))}
+        />
+      )}
+      {signOpen && (
+        <SignatureDialog
+          onClose={() => setSignOpen(false)}
+          onInsert={(strokes) => {
+            setSignOpen(false)
+            insertClipAtCenter({ strokes, texts: [], images: [] })
+          }}
         />
       )}
       {historyOpen && cur && (
