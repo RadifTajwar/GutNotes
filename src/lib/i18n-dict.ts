@@ -163,4 +163,11 @@ export const ROWS: Record<string, [string, string, string, string, string, strin
   'Make a key': ['Crear una clave', 'Créer une clé', 'Schlüssel erstellen', 'Criar uma chave', 'কী তৈরি করুন', 'कुंजी बनाएँ', 'إنشاء مفتاح'],
   'Read only': ['Solo lectura', 'Lecture seule', 'Nur lesen', 'Somente leitura', 'শুধু পড়া', 'केवल पढ़ें', 'قراءة فقط'],
   Remove: ['Quitar', 'Retirer', 'Entfernen', 'Remover', 'সরান', 'हटाएँ', 'إزالة'],
+  // Editor More menu sections
+  Page: ['Página', 'Page', 'Seite', 'Página', 'পৃষ্ঠা', 'पृष्ठ', 'الصفحة'],
+  Insert: ['Insertar', 'Insérer', 'Einfügen', 'Inserir', 'যোগ করুন', 'डालें', 'إدراج'],
+  View: ['Ver', 'Affichage', 'Ansicht', 'Visualizar', 'দেখুন', 'दृश्य', 'العرض'],
+  'Export and share': ['Exportar y compartir', 'Exporter et partager', 'Exportieren und teilen', 'Exportar e compartilhar', 'রপ্তানি ও শেয়ার', 'निर्यात और साझा करें', 'التصدير والمشاركة'],
+  'Settings and help': ['Ajustes y ayuda', 'Réglages et aide', 'Einstellungen und Hilfe', 'Configurações e ajuda', 'সেটিংস ও সাহায্য', 'सेटिंग्स और सहायता', 'الإعدادات والمساعدة'],
+  'Handwriting language…': ['Idioma de escritura…', 'Langue d’écriture…', 'Handschriftsprache…', 'Idioma da escrita…', 'হাতের লেখার ভাষা…', 'हस्तलेख की भाषा…', 'لغة الخط…'],
 }

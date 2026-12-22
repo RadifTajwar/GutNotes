@@ -9,6 +9,7 @@ import { addFont, listFonts } from '../lib/fonts'
 import { useRef, useState } from 'react'
 import { Menu, Modal } from '../components/Modal'
 import { FONTS } from './Overlays'
+import { MiAlignCenter, MiAlignLeft, MiAlignRight, MiEyedropper, MiListBullet, MiListNone, MiListNumber, MiMoreV, MiPlus, MiSliders } from '../components/MenuIcons'
 
 export const PEN_COLORS = ['#1d1d1f', '#1f4fbf', '#c62f2f', '#1f7a4a', '#7a3fb8', '#ffffff']
 export const HIGHLIGHT_COLORS = ['#ffd84d', '#8ef08a', '#ff9ad5', '#8fd3ff', '#ffb35c']
@@ -172,7 +173,7 @@ export function Toolbar(props: {
       </div>
       <div className="new-wrap tb-options">
         <button ref={optionsBtn} className={`tool ${menu ? 'open' : ''}`} aria-label={tr('Toolbar options')} title={tr('Toolbar options')} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>
-          ⋮
+          <MiMoreV width={20} height={20} />
         </button>
         {menu && (
           <Menu
@@ -193,7 +194,7 @@ export function Toolbar(props: {
 
       {tool === 'pen' && (
         <div className="group">
-          <select className="mini-select" value={s.penType} aria-label={tr('Pen type')} onChange={(e) => set({ penType: e.target.value as PenType })}>
+          <select className="mini-select pen-type" value={s.penType} aria-label={tr('Pen type')} onChange={(e) => set({ penType: e.target.value as PenType })}>
             <option value="fountain">{tr('Fountain')}</option>
             <option value="ball">{tr('Ballpoint')}</option>
             <option value="brush">{tr('Brush')}</option>
@@ -205,7 +206,7 @@ export function Toolbar(props: {
             aria-label={tr('Pen settings')}
             onClick={() => setPenOpts((v) => !v)}
           >
-            ⚙
+            <MiSliders width={18} height={18} />
           </button>
           {penOpts && (
             <Modal title="Pen settings" onClose={() => setPenOpts(false)} footer={<button className="btn primary" onClick={() => setPenOpts(false)}>{tr('Done')}</button>}>
@@ -310,14 +311,14 @@ export function Toolbar(props: {
           <div className="seg small" aria-label={tr('Alignment')}>
             {(['left', 'center', 'right'] as const).map((a) => (
               <button key={a} className={s.textAlign === a ? 'on' : ''} title={tr(a === 'left' ? 'Align left' : a === 'center' ? 'Centre' : 'Align right')} onClick={() => set({ textAlign: a })}>
-                {a === 'left' ? '⇤' : a === 'center' ? '↔' : '⇥'}
+                {a === 'left' ? <MiAlignLeft width={16} height={16} /> : a === 'center' ? <MiAlignCenter width={16} height={16} /> : <MiAlignRight width={16} height={16} />}
               </button>
             ))}
           </div>
           <div className="seg small" aria-label={tr('List')}>
             {(['none', 'bullet', 'number'] as const).map((l) => (
               <button key={l} className={s.textList === l ? 'on' : ''} title={tr(l === 'none' ? 'No list' : l === 'bullet' ? 'Bullets' : 'Numbers')} onClick={() => set({ textList: l })}>
-                {l === 'none' ? '¶' : l === 'bullet' ? '•' : '1.'}
+                {l === 'none' ? <MiListNone width={16} height={16} /> : l === 'bullet' ? <MiListBullet width={16} height={16} /> : <MiListNumber width={16} height={16} />}
               </button>
             ))}
           </div>
@@ -385,7 +386,7 @@ export function Toolbar(props: {
           </label>
           {props.onEyedropper && (
             <button className="color eyedrop" title={tr('Pick a colour from the page')} aria-label={tr('Eyedropper')} onClick={props.onEyedropper}>
-              ⌖
+              <MiEyedropper width={16} height={16} />
             </button>
           )}
         </div>
@@ -414,7 +415,7 @@ export function Toolbar(props: {
               aria-label={tr('Save pen preset')}
               onClick={() => set({ presets: [...s.presets, { color: s.penColor, penType: s.penType, sizeIdx: s.sizeIdx.pen }] })}
             >
-              +
+              <MiPlus width={14} height={14} />
             </button>
           )}
         </div>

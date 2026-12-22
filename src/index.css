@@ -1033,10 +1033,10 @@ textarea.text-input { width: 100%; resize: vertical; font: inherit; }
    Menus v2: icons, no wrapping, Create panel
    ===================================================================== */
 .menu { min-width: 240px; padding: 6px; }
-.menu > button { white-space: nowrap; font-weight: 500; }
-.menu > button > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.menu > button svg { width: 18px; height: 18px; }
-.menu > button.danger:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); }
+:is(.menu, .menu-group) > button { white-space: nowrap; font-weight: 500; }
+:is(.menu, .menu-group) > button > span:not(.menu-check) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+:is(.menu, .menu-group) > button svg { width: 18px; height: 18px; }
+:is(.menu, .menu-group) > button.danger:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); }
 .card-menu .menu { min-width: 228px; }
 
 .account-menu { min-width: 280px; }
@@ -1088,7 +1088,7 @@ textarea.text-input { width: 100%; resize: vertical; font: inherit; }
   .create-menu::before { content: ''; display: block; width: 40px; height: 5px; margin: -8px auto 10px; border-radius: 3px; background: var(--line-strong); }
   .create-menu .cm-tile { flex-direction: column; align-items: flex-start; gap: 10px; min-height: 0; padding: 12px; }
   .cm-hint { white-space: normal; }
-  .menu > button { min-height: 50px; }
+  :is(.menu, .menu-group) > button { min-height: 50px; }
   .account-menu, .card-menu .menu { min-width: 0; }
 }
 .create-menu .cm-icon svg { color: #fff; width: 22px; height: 22px; }
@@ -1440,4 +1440,153 @@ p.share-pass-row { display: block; font-size: var(--text-xs); }
   .split-pane { flex: 0 0 45%; max-width: none; min-width: 0; min-height: 0; border-left: 0; border-top: 1px solid var(--line); }
   .ed-body.split .ed-main { min-height: 0; }
   .split-divider { display: none; }
+}
+
+/* =====================================================================
+   Editor v2: floating toolbar and sectioned menus
+   ===================================================================== */
+:root {
+  --tb-shadow: 0 1px 2px rgba(24, 22, 16, 0.05), 0 6px 16px -4px rgba(24, 22, 16, 0.08), 0 18px 40px -12px rgba(24, 22, 16, 0.14);
+  --tb-border: color-mix(in srgb, var(--line) 80%, transparent);
+  --swatch-edge: rgba(0, 0, 0, 0.14);
+  --hover: color-mix(in srgb, var(--ink) 6%, transparent);
+  /* a thin vertical rule drawn as a background, so groups need no extra elements */
+  --vrule: linear-gradient(var(--line), var(--line)) left center / 1px 22px no-repeat;
+  --hrule: linear-gradient(var(--line), var(--line)) center top / 22px 1px no-repeat;
+}
+:root[data-theme='dark'] {
+  --tb-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 8px 20px -6px rgba(0, 0, 0, 0.5), 0 22px 44px -14px rgba(0, 0, 0, 0.6);
+  --tb-border: rgba(255, 255, 255, 0.07);
+  --swatch-edge: rgba(255, 255, 255, 0.2);
+}
+
+/* ----- toolbar shell ----- */
+.toolbar {
+  top: 14px; gap: 4px; padding: 5px; border-radius: 20px;
+  border: 1px solid var(--tb-border); box-shadow: var(--tb-shadow);
+  transition: box-shadow var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.toolbar.pos-bottom { bottom: 18px; }
+.toolbar .tools { gap: 2px; }
+.toolbar .tools.extra, .toolbar .colors, .toolbar .sizes, .toolbar .group, .toolbar .presets {
+  border-left: 0; padding-left: 10px; margin-left: 2px; background: var(--vrule);
+}
+.toolbar .group { gap: 6px; }
+.toolbar .group.hint, .toolbar .hint { color: var(--muted); font-size: var(--text-sm); font-weight: 500; padding-right: 6px; }
+
+/* ----- tool buttons ----- */
+.toolbar .tool {
+  width: 38px; height: 38px; border-radius: 12px; color: color-mix(in srgb, var(--ink) 82%, transparent);
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease), transform 120ms var(--ease), box-shadow var(--dur) var(--ease);
+}
+.toolbar .tool svg { width: 21px; height: 21px; }
+.toolbar .tool:hover:not(.on) { background: var(--hover); color: var(--ink); }
+.toolbar .tool:active { transform: scale(0.92); }
+.toolbar .tool.on, .toolbar .tool.open {
+  background: var(--accent-soft); color: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+/* ----- colours ----- */
+.toolbar .colors { gap: 5px; padding-right: 2px; }
+.toolbar .color {
+  width: 24px; height: 24px; border: 0; box-shadow: inset 0 0 0 1px var(--swatch-edge);
+  transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+.toolbar .color:hover { transform: scale(1.12); }
+.toolbar .color.on { box-shadow: inset 0 0 0 1px var(--swatch-edge), 0 0 0 2px var(--surface), 0 0 0 4px color-mix(in srgb, var(--ink) 78%, transparent); }
+.toolbar .color.custom { box-shadow: none; }
+.toolbar .color.eyedrop { background: var(--surface-2); color: var(--muted); border: 0; box-shadow: none; }
+.toolbar .color.eyedrop:hover { color: var(--ink); }
+
+/* ----- sizes, presets ----- */
+.toolbar .sizes { gap: 0; }
+.toolbar .size { width: 32px; height: 32px; border-radius: 10px; color: var(--ink); transition: background var(--dur) var(--ease); }
+.toolbar .size:hover:not(.on) { background: var(--hover); }
+.toolbar .size.on { background: var(--accent-soft); color: var(--accent); }
+.toolbar .size.on span { background: var(--accent); }
+.toolbar .presets { gap: 4px; }
+.toolbar .preset { width: 26px; height: 26px; border: 1px solid var(--line); background: var(--surface); transition: transform var(--dur) var(--ease); }
+.toolbar .preset:hover { transform: scale(1.08); }
+.toolbar .preset.add { border-style: dashed; color: var(--muted); }
+
+/* ----- selects, chips and segmented controls inside the toolbar ----- */
+.toolbar .mini-select {
+  appearance: none; -webkit-appearance: none; min-height: 32px; padding: 0 28px 0 12px; border: 0; border-radius: 10px;
+  background: var(--surface-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888c94' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center;
+  font-size: var(--text-sm); font-weight: 600; cursor: pointer; transition: background-color var(--dur) var(--ease);
+}
+.toolbar .mini-select:hover { background-color: color-mix(in srgb, var(--ink) 9%, var(--surface)); }
+.toolbar .chip { min-height: 32px; border: 0; border-radius: 10px; background: var(--surface-2); padding: 0 12px; transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
+.toolbar .chip:hover:not(.on) { background: color-mix(in srgb, var(--ink) 9%, var(--surface)); }
+.toolbar .chip.on { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); }
+.toolbar .seg { border-radius: 10px; padding: 2px; }
+.toolbar .seg button { border-radius: 8px; display: inline-grid; place-items: center; min-height: 28px; }
+.toolbar .seg.small button { padding: 0 9px; font-size: var(--text-xs); }
+
+/* the toolbar on the left side */
+.toolbar.pos-left { border-radius: 20px; padding: 6px 5px; }
+.toolbar.pos-left .tools.extra, .toolbar.pos-left .colors, .toolbar.pos-left .sizes, .toolbar.pos-left .group, .toolbar.pos-left .presets {
+  padding-left: 0; margin-left: 0; padding-top: 8px; margin-top: 2px; background: var(--hrule); border-top: 0;
+}
+.toolbar-tab { border-color: var(--tb-border); background: var(--glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); font-weight: 600; box-shadow: var(--tb-shadow); }
+
+/* ----- menus ----- */
+.menu { border-color: var(--tb-border); border-radius: 16px; transform-origin: top right; }
+:is(.menu, .menu-group) > button { gap: 12px; min-height: 36px; padding: 0 10px; border-radius: 10px; font-size: 14px; transition: background 120ms var(--ease), color 120ms var(--ease); }
+:is(.menu, .menu-group) > button svg { color: var(--muted); transition: color 120ms var(--ease); }
+:is(.menu, .menu-group) > button:hover svg { color: var(--ink); }
+:is(.menu, .menu-group) > button.on svg, :is(.menu, .menu-group) > button.on:hover svg { color: var(--accent); }
+:is(.menu, .menu-group) > button.danger svg, :is(.menu, .menu-group) > button.danger:hover svg { color: var(--danger); }
+.menu .menu-head { padding: 10px 10px 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.07em; }
+.menu.sectioned .menu-group + .menu-group { margin-top: 4px; padding-top: 2px; border-top: 1px solid var(--line); }
+.menu-hint {
+  margin-left: auto; flex: none; min-width: 22px; padding: 1px 7px; border-radius: 6px; text-align: center;
+  font: inherit; font-size: 12px; font-weight: 600; color: var(--muted); background: var(--surface-2);
+}
+.menu-hint + .menu-check { margin-left: 6px; }
+.menu-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 2px 0 6px; margin-bottom: 4px; border-bottom: 1px solid var(--line); column-span: all; }
+.menu .menu-tile {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; min-height: 0; padding: 8px 2px; border: 0; border-radius: 12px; background: none;
+  font-size: 11.5px; font-weight: 600; line-height: 1.2; text-align: center; color: var(--ink); transition: background 120ms var(--ease);
+}
+.menu .menu-tile svg { width: 38px; height: 38px; padding: 9px; border-radius: 12px; background: var(--surface-2); color: var(--ink); transition: background 120ms var(--ease), color 120ms var(--ease); }
+.menu .menu-tile span { max-width: 100%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.menu .menu-tile:hover { background: var(--hover); }
+.menu .menu-tile:hover svg { background: var(--surface); }
+.menu .menu-tile.on { color: var(--accent); }
+.menu .menu-tile.on svg { background: var(--accent-soft); color: var(--accent); }
+
+/* the editor's More menu: sections side by side when there is room */
+.ed-menu { width: 300px; max-height: min(80vh, 760px); max-height: min(80dvh, 760px); }
+@media (min-width: 640px) and (min-height: 700px) {
+  .ed-menu.sectioned { width: 580px; columns: 2; column-gap: 6px; }
+  .ed-menu.sectioned .menu-group { break-inside: avoid; }
+  .ed-menu.sectioned .menu-tiles { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+  .ed-menu.sectioned .menu-group + .menu-group { border-top: 0; margin-top: 0; padding-top: 0; }
+}
+
+/* tablets and laptops: two-row floating toolbar */
+@media (max-width: 1279px) {
+  .toolbar:not(.pos-left) { border-radius: 20px; padding: 5px 6px; gap: 2px; }
+  .toolbar:not(.pos-left) .tb-opts { border-top: 0; padding-top: 5px; background: linear-gradient(var(--line), var(--line)) center top / calc(100% - 16px) 1px no-repeat; }
+  .toolbar:not(.pos-left) .tb-opts > :first-child { background: none; margin-left: 0; }
+}
+
+/* phones */
+@media (max-width: 639px) {
+  .toolbar, .toolbar:not(.pos-left), .toolbar.pos-left { border-radius: 20px; padding: 5px; background: var(--surface); }
+  .toolbar:not(.pos-none) .tb-row { padding: 2px 20px 2px 4px; gap: 4px; }
+  .toolbar:not(.pos-none) .tb-opts { border-top: 0; padding-top: 6px; background: linear-gradient(var(--line), var(--line)) center top / calc(100% - 12px) 1px no-repeat; }
+  .toolbar:not(.pos-none) .tb-opts .colors ~ * { border-left: 0; padding-left: 10px; background: var(--vrule); }
+  .toolbar:not(.pos-none) .tb-opts .colors { background: none; margin-left: 0; padding-left: 2px; }
+  .toolbar.pos-left .tools.extra, .toolbar.pos-left .colors, .toolbar.pos-left .sizes, .toolbar.pos-left .group, .toolbar.pos-left .presets { padding-top: 0; margin-top: 0; padding-left: 10px; background: var(--vrule); }
+  .toolbar .tool { width: 40px; height: 40px; }
+  .toolbar .color { width: 28px; height: 28px; }
+  .menu { border-radius: 24px; padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); bottom: 0; left: 0; right: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; max-height: 86dvh; }
+  .menu:not(.create-menu):not(.anchored)::before { content: ''; display: block; width: 40px; height: 5px; margin: 0 auto 8px; border-radius: 3px; background: var(--line-strong); }
+  .ed-menu { width: auto; }
+  :is(.menu, .menu-group) > button { min-height: 48px; font-size: 15.5px; padding: 0 12px; }
+  .menu .menu-tile { font-size: 12px; padding: 8px 2px; }
+  .menu .menu-tile svg { width: 44px; height: 44px; padding: 11px; border-radius: 14px; }
 }
